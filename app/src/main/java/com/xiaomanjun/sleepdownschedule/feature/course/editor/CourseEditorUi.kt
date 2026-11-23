@@ -349,7 +349,8 @@ fun NormalizedCourseEditorScreen(
     onDelete: (CourseEntity) -> Unit,
     backdrop: Backdrop?,
     pickerRenderInRootScaffold: Boolean = true,
-    copyDraft: CourseEntity? = null
+    copyDraft: CourseEntity? = null,
+    newCourseSeed: CourseEditorSeed? = null
 ) {
     val formData = remember(state.config, state.periods, state.courses) {
         CourseEditorFormData(
@@ -367,7 +368,8 @@ fun NormalizedCourseEditorScreen(
         onDelete = onDelete,
         backdrop = backdrop,
         pickerRenderInRootScaffold = pickerRenderInRootScaffold,
-        copyDraft = copyDraft
+        copyDraft = copyDraft,
+        newCourseSeed = newCourseSeed
     )
 }
 
@@ -376,6 +378,14 @@ data class CourseEditorFormData(
     val config: ScheduleConfigEntity,
     val periods: List<PeriodEntity>,
     val courses: List<CourseEntity> = emptyList()
+)
+
+/** 从周视图空白格进入新建课程时，预填的星期与节次。 */
+@Immutable
+data class CourseEditorSeed(
+    val weekday: Int,
+    val periodStart: Int,
+    val periodEnd: Int = periodStart
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -711,7 +721,8 @@ fun NormalizedCourseEditorScreen(
     renderPagerIndicator: Boolean = true,
     onPagerPresentationChange: ((CourseEditorPagerPresentation) -> Unit)? = null,
     rowEntrance: (Int) -> Float = { _ -> 1f },
-    copyDraft: CourseEntity? = null
+    copyDraft: CourseEntity? = null,
+    newCourseSeed: CourseEditorSeed? = null
 ) {
     val config = formData.config
     val editorGroups = remember(initialCourse, formData.courses) {
@@ -726,13 +737,22 @@ fun NormalizedCourseEditorScreen(
         editorGroups.indexOfFirst { group -> group.courses.any { it.id == initialCourse?.id } }.coerceAtLeast(0)
     }
     val pagerState = rememberPagerState(initialPage = initialPage) { editorGroups.size }
-    var drafts by remember(editorGroups, periodValues, config.totalWeeks, copyDraft) {
+    var drafts by remember(editorGroups, periodValues, config.totalWeeks, copyDraft, newCourseSeed) {
         mutableStateOf(editorGroups.mapIndexed { index, group ->
-            index to if (copyDraft != null && initialCourse == null) {
-                // A copy is a new draft, never a member of the source course's edit group.
-                // Keep its content and selected weeks, but require a fresh time selection.
-                courseEditorCopyDraft(copyDraft, periodValues, config.totalWeeks.coerceAtLeast(1))
-            } else courseEditorDraft(group.courses, periodValues, config.totalWeeks.coerceAtLeast(1))
+            index to when {
+                copyDraft != null && initialCourse == null ->
+                    // A copy is a new draft, never a member of the source course's edit group.
+                    // Keep its content and selected weeks, but require a fresh time selection.
+                    courseEditorCopyDraft(copyDraft, periodValues, config.totalWeeks.coerceAtLeast(1))
+                // Opening from a tapped empty week cell: prefill that slot, keep everything else default.
+                newCourseSeed != null && initialCourse == null && group.courses.isEmpty() ->
+                    courseEditorDraft(group.courses, periodValues, config.totalWeeks.coerceAtLeast(1)).copy(
+                        weekdays = setOf(newCourseSeed.weekday.coerceIn(1, 7)),
+                        periodStart = newCourseSeed.periodStart,
+                        periodEnd = newCourseSeed.periodEnd
+                    )
+                else -> courseEditorDraft(group.courses, periodValues, config.totalWeeks.coerceAtLeast(1))
+            }
         }.toMap())
     }
     var error by remember { mutableStateOf<String?>(null) }

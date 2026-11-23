@@ -589,7 +589,7 @@ sealed interface HomeDialog {
     data class ConfirmImport(val draft: ImportDraft, val returnDialog: HomeDialog? = ImportSchedule) : HomeDialog
     data class EditWallpaper(val uri: Uri, val entrySnapshot: Bitmap?) : HomeDialog
     data class EditCourse(val course: CourseEntity?, val targetWeek: Int? = null,
-        val copyDraft: CourseEntity? = null) : HomeDialog
+        val copyDraft: CourseEntity? = null, val seed: CourseEditorSeed? = null) : HomeDialog
     data class ApplyCourseEdit(val original: CourseEntity, val edited: CourseEntity, val targetWeek: Int) : HomeDialog
     data class ConfirmCourseConflicts(
         val original: CourseEntity,
@@ -2835,6 +2835,17 @@ fun CourseScheduleAppUi(
                                          pendingCourseGroupDelete = emptyList()
                                          homeDialog = HomeDialog.ApplyCourseDelete(course, week)
                                      },
+                                      onAddCourseAtEmptyCell = { weekday, periodIndex ->
+                                          homeDialog = HomeDialog.EditCourse(
+                                              course = null,
+                                              targetWeek = homeDisplayWeek,
+                                              seed = CourseEditorSeed(
+                                                  weekday = weekday,
+                                                  periodStart = periodIndex,
+                                                  periodEnd = periodIndex
+                                              )
+                                          )
+                                      },
                                       weekEditInteractionEnabled = pickerState.phase is CustomizeUiState.Home,
                                       courseGlassOcclusionPhase = effectiveCourseGlassOcclusionPhase,
                                       courseGlassRestoredGroupKeys = courseGlassRestoredGroupKeys,
@@ -4006,6 +4017,7 @@ fun CourseScheduleAppUi(
                                 state = state,
                                 initialCourse = dialog.course,
                                 copyDraft = dialog.copyDraft,
+                                newCourseSeed = dialog.seed,
                                 onCancel = { dismissHomeDialog() },
                                 onSaveCourses = if (dialog.copyDraft != null) { courses ->
                                     viewModel.addCourses(courses.map { it.copy(id = 0, scheduleId = dialog.copyDraft.scheduleId) })

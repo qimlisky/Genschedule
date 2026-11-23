@@ -14,6 +14,7 @@ import com.xiaomanjun.sleepdownschedule.feature.home.overlay.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
@@ -111,6 +112,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -352,6 +354,7 @@ internal fun SinglePillWeekScheduleScreen(
     conflictFocusCourseKey: String? = null,
     onResolveCourseConflict: (CourseEntity, CourseEntity, Int) -> Unit = { _, _, _ -> },
     onDeleteCourseSingleWeek: (CourseEntity, Int) -> Unit = { _, _ -> },
+    onAddCourseAtEmptyCell: (weekday: Int, periodIndex: Int) -> Unit = { _, _ -> },
     onCourseClick: (CourseEntity, Int, Rect?) -> Unit
 ) {
     // Keep the period rail and the weekday grid on one shared horizontal geometry. The phone
@@ -393,6 +396,12 @@ internal fun SinglePillWeekScheduleScreen(
     val incomingLayerOffset = remember { Animatable(0f) }
     val outgoingLayerOffset = remember { Animatable(0f) }
     var gestureCommittedWeek by remember { mutableIntStateOf(0) }
+    // The empty-cell placement card is a transient affordance: it lives for one tap, and any
+    // week change or edit-mode switch drops it so no stale "+" card survives a navigation.
+    var emptyCellTarget by remember { mutableStateOf<WeekEmptyCellTarget?>(null) }
+    LaunchedEffect(displayWeek, weekEditMode, state.config.id) {
+        emptyCellTarget = null
+    }
     val density = LocalDensity.current
     val screenWidth = adaptiveMetrics.screenWidth
     val topSpacerHeight = adaptiveMetrics.weekTopSpacerHeight
@@ -841,6 +850,17 @@ internal fun SinglePillWeekScheduleScreen(
                                 },
                                 onDeleteSingleWeekCourse = { course ->
                                     onDeleteCourseSingleWeek(course, pageWeek)
+                                },
+                                emptyCellTarget = emptyCellTarget?.takeIf { pageWeek == displayWeek },
+                                onEmptyCellTap = { weekday, periodIndex ->
+                                    emptyCellTarget = WeekEmptyCellTarget(weekday, periodIndex)
+                                },
+                                onEmptyCellAddClick = {
+                                    val target = emptyCellTarget
+                                    emptyCellTarget = null
+                                    if (target != null) {
+                                        onAddCourseAtEmptyCell(target.weekday, target.periodIndex)
+                                    }
                                 },
                                 activeOverlayCourseId = weekEditOverlay.request?.course?.id,
                                 activeOverlayTargetKey = weekEditOverlay.committedTargetKey,
@@ -1688,6 +1708,12 @@ private fun renderedWeekSegments(
     }
 }
 
+/** 周视图里被点选、准备新建课程的空白格。 */
+data class WeekEmptyCellTarget(
+    val weekday: Int,
+    val periodIndex: Int
+)
+
 @Composable
 fun WeekDayColumn(
     courses: List<CourseEntity>,
@@ -1729,7 +1755,11 @@ fun WeekDayColumn(
     onDragWeekEditOverlay: (Offset) -> Unit = {},
     onFinishMoveOverlay: (Velocity) -> Unit = {},
     onFinishResizeOverlay: (Velocity) -> Unit = {},
-    onCancelWeekEditOverlay: () -> Unit = {}
+    onCancelWeekEditOverlay: () -> Unit = {},
+    emptyCellPeriodIndex: Int? = null,
+    emptyCellEnabled: Boolean = false,
+    onEmptyCellTap: (periodIndex: Int) -> Unit = {},
+    onEmptyCellAddClick: () -> Unit = {}
 ) {
     val density = LocalDensity.current
     val periodIndexes = remember(periods) { periods.map { it.periodIndex } }
@@ -1759,9 +1789,93 @@ fun WeekDayColumn(
             .height(cardHeight * periods.size.toFloat())
     ) {
         val measuredCardLayoutWidth = (maxWidth - 4.dp).coerceAtLeast(1.dp)
-        if (emptyBackground.alpha > 0f) {
-            Column(Modifier.fillMaxSize()) {
+        val occupiedPeriodIndexes = remember(courses) {
+            courses.flatMap { course -> course.periods }.toSet()
+        }
+        val currentEmptyCellTap by rememberUpdatedState(onEmptyCellTap)
+        if (emptyBackground.alpha > 0f || emptyCellEnabled) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (!emptyCellEnabled) {
+                            Modifier
+                        } else {
+                            // Must stay an observing gesture: this grid lives inside the week pager
+                            // and under the home long-press, so consuming the down event here would
+                            // break week swiping and the schedule-switch pill. A release only counts
+                            // as a tap when it arrives unconsumed and before the long-press timeout.
+                            // Course cards are later siblings and win the hit test, never this layer.
+                            Modifier.pointerInput(periods, occupiedPeriodIndexes) {
+                                val rowCount = periods.size.coerceAtLeast(1)
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                                    if (up.uptimeMillis - down.uptimeMillis >=
+                                        viewConfiguration.longPressTimeoutMillis
+                                    ) {
+                                        return@awaitEachGesture
+                                    }
+                                    val rowHeight = size.height.toFloat() / rowCount
+                                    if (rowHeight <= 0f) return@awaitEachGesture
+                                    val row = (up.position.y / rowHeight)
+                                        .toInt()
+                                        .coerceIn(0, rowCount - 1)
+                                    val periodIndex = periodIndexes.getOrNull(row)
+                                        ?: return@awaitEachGesture
+                                    if (periodIndex !in occupiedPeriodIndexes) {
+                                        currentEmptyCellTap(periodIndex)
+                                    }
+                                }
+                            }
+                        }
+                    )
+            ) {
                 periods.forEach { EmptyWeekCell(cardHeight, emptyBackground) }
+            }
+        }
+        // Tapping an empty cell parks a transparent "+" card in that exact slot; tapping it opens
+        // the course editor seeded with this weekday and period.
+        emptyCellPeriodIndex?.let { periodIndex ->
+            val rowPosition = periodIndexes.indexOf(periodIndex)
+            if (rowPosition >= 0) {
+                val windowSize = currentWindowSizeDp()
+                val cornerWidth = gridColumnWidth.takeIf { it > 0.dp } ?: (windowSize.width / 8f)
+                val ghostHeight = (cardHeight - 4.dp).coerceAtLeast(18.dp)
+                val ghostCorner = adaptiveWeekCardCornerRadius(
+                    cardWidth = (cornerWidth - 4.dp).coerceAtLeast(1.dp),
+                    cardHeight = ghostHeight,
+                    windowWidth = windowSize.width,
+                    windowHeight = windowSize.height,
+                    progress = config.weekCardCornerProgress
+                )
+                val ghostShape = RoundedRectangle(ghostCorner)
+                val ghostForeground = glassForegroundColor(config)
+                val ghostInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .offset(y = cardHeight * rowPosition.toFloat() + 2.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp)
+                        .height(ghostHeight)
+                        .zIndex(30f)
+                        .clip(ghostShape)
+                        .background(ghostForeground.copy(alpha = 0.10f))
+                        .border(1.dp, ghostForeground.copy(alpha = 0.32f), ghostShape)
+                        .clickable(
+                            interactionSource = ghostInteraction,
+                            indication = null,
+                            onClick = onEmptyCellAddClick
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+",
+                        color = ghostForeground.copy(alpha = 0.7f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
         renderedSegments.forEach { rendered ->
@@ -1914,6 +2028,9 @@ fun WeekCourseColumnsLayer(
     onFinishMoveOverlay: (Velocity) -> Unit = {},
     onFinishResizeOverlay: (Velocity) -> Unit = {},
     onCancelWeekEditOverlay: () -> Unit = {},
+    emptyCellTarget: WeekEmptyCellTarget? = null,
+    onEmptyCellTap: (weekday: Int, periodIndex: Int) -> Unit = { _, _ -> },
+    onEmptyCellAddClick: () -> Unit = {},
     onCourseClick: (CourseEntity, Rect?) -> Unit
 ) {
     val density = LocalDensity.current
@@ -2031,7 +2148,11 @@ fun WeekCourseColumnsLayer(
                         onDragWeekEditOverlay = onDragWeekEditOverlay,
                         onFinishMoveOverlay = onFinishMoveOverlay,
                         onFinishResizeOverlay = onFinishResizeOverlay,
-                        onCancelWeekEditOverlay = onCancelWeekEditOverlay
+                        onCancelWeekEditOverlay = onCancelWeekEditOverlay,
+                        emptyCellPeriodIndex = emptyCellTarget?.takeIf { it.weekday == day }?.periodIndex,
+                        emptyCellEnabled = !editMode && !outgoing,
+                        onEmptyCellTap = { periodIndex -> onEmptyCellTap(day, periodIndex) },
+                        onEmptyCellAddClick = onEmptyCellAddClick
                     )
                     if (showSupplementaryRows) {
                         Text(

@@ -678,6 +678,7 @@ internal fun HomeScreen(
     conflictFocusCourseKey: String? = null,
     onResolveCourseConflict: (CourseEntity, CourseEntity, Int) -> Unit = { _, _, _ -> },
     onDeleteCourseSingleWeek: (CourseEntity, Int) -> Unit = { _, _ -> },
+    onAddCourseAtEmptyCell: (weekday: Int, periodIndex: Int) -> Unit = { _, _ -> },
     onScheduleLongPress: () -> Unit = {},
     weekEditInteractionEnabled: Boolean = true,
     courseGlassOcclusionPhase: CourseGlassOcclusionPhase = CourseGlassOcclusionPhase.Live,
@@ -821,6 +822,7 @@ internal fun HomeScreen(
                             onDeleteCourseSingleWeek = { course, week ->
                                 pendingSingleWeekDelete = course to week
                             },
+                            onAddCourseAtEmptyCell = onAddCourseAtEmptyCell,
                             onCourseClick = { course, week, sourceBounds ->
                                 onCourseClick(course, week, sourceBounds)
                             }
