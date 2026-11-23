@@ -1377,7 +1377,7 @@ internal val BoundlessWeekRowHeaderWidth = 44.dp
 internal val BoundlessWeekGridEndPadding = 4.dp
 
 /** 删掉周次切换行后，每个节次行固定多出的一点高度，用来补偿被移除的那一行。 */
-private val WeekGridRowHeightCompensation = 2.dp
+private val WeekGridRowHeightCompensation = 4.dp
 
 /**
  * The boundless week header lives on the app top bar layer (above the top gradient blur), so the
