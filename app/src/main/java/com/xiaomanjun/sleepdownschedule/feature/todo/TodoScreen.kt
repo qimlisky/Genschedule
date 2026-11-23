@@ -1,10 +1,13 @@
 package com.xiaomanjun.sleepdownschedule.feature.todo
 
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.QuickSheetLiquidAction
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownDesignTokens
+import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownPickerDialog
+import com.kyant.backdrop.Backdrop
 import com.xiaomanjun.sleepdownschedule.glass.ui.appUsesDarkTheme
 import com.xiaomanjun.sleepdownschedule.model.ScheduleConfigEntity
 import com.xiaomanjun.sleepdownschedule.model.TodoEntity
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +16,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,11 +40,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -61,10 +67,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.NumberPicker
+import top.yukonga.miuix.kmp.basic.NumberPickerDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MonthDay: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日")
 private const val DeleteThresholdDp = 96f
@@ -87,6 +97,7 @@ fun TodoScreen(
     config: ScheduleConfigEntity,
     bottomPadding: Dp,
     modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
     onAdd: (String, LocalDate) -> Unit,
     onToggleDone: (TodoEntity, Boolean) -> Unit,
     onDelete: (TodoEntity) -> Unit
@@ -98,10 +109,10 @@ fun TodoScreen(
     val secondaryColor = if (dark) Color(0xFF9A9AA0) else Color(0xFF7A7A80)
     val accent = MaterialTheme.colorScheme.primary
 
-    val context = LocalContext.current
     val today = LocalDate.now()
     var draft by remember { mutableStateOf("") }
     var dueDate by remember { mutableStateOf(today) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var showCompleted by remember { mutableStateOf(false) }
     val pending = todos.filterNot { it.done }
     val completed = todos.filter { it.done }.sortedByDescending { it.completedAt ?: 0L }
@@ -146,17 +157,7 @@ fun TodoScreen(
             dueDate = dueDate,
             today = today,
             onDueDateChange = { dueDate = it },
-            onPickDate = {
-                DatePickerDialog(
-                    context,
-                    { _, year, month, dayOfMonth ->
-                        dueDate = LocalDate.of(year, month + 1, dayOfMonth)
-                    },
-                    dueDate.year,
-                    dueDate.monthValue - 1,
-                    dueDate.dayOfMonth
-                ).show()
-            },
+            onPickDate = { showDatePicker = true },
             cardColor = cardColor,
             titleColor = titleColor,
             secondaryColor = secondaryColor,
@@ -223,6 +224,17 @@ fun TodoScreen(
                 }
             }
         }
+        TodoDatePickerDialog(
+            show = showDatePicker,
+            initialDate = dueDate,
+            backdrop = backdrop,
+            config = config,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { picked ->
+                dueDate = picked
+                showDatePicker = false
+            }
+        )
     }
 }
 
@@ -284,11 +296,13 @@ private fun TodoComposer(
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val tomorrow = today.plusDays(1)
-            val friday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY))
+            val dayAfterTomorrow = today.plusDays(2)
             DateChip("今天", dueDate == today, accent, secondaryColor, dark) { onDueDateChange(today) }
             DateChip("明天", dueDate == tomorrow, accent, secondaryColor, dark) { onDueDateChange(tomorrow) }
-            DateChip("周五", dueDate == friday, accent, secondaryColor, dark) { onDueDateChange(friday) }
-            val othersSelected = dueDate != today && dueDate != tomorrow && dueDate != friday
+            DateChip("后天", dueDate == dayAfterTomorrow, accent, secondaryColor, dark) {
+                onDueDateChange(dayAfterTomorrow)
+            }
+            val othersSelected = dueDate != today && dueDate != tomorrow && dueDate != dayAfterTomorrow
             DateChip(
                 label = if (othersSelected) dueDate.format(MonthDay) else "选择日期",
                 selected = othersSelected,
@@ -296,6 +310,116 @@ private fun TodoComposer(
                 secondaryColor = secondaryColor,
                 dark = dark,
                 onClick = onPickDate
+            )
+        }
+    }
+}
+
+/**
+ * 截止日期选择：沿用设置页的居中滚轮弹窗（年/月/日三列），不再调系统日历对话框。
+ */
+@Composable
+private fun TodoDatePickerDialog(
+    show: Boolean,
+    initialDate: LocalDate,
+    backdrop: Backdrop?,
+    config: ScheduleConfigEntity,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit
+) {
+    var year by remember(show) { mutableIntStateOf(initialDate.year) }
+    var month by remember(show) { mutableIntStateOf(initialDate.monthValue) }
+    var day by remember(show) { mutableIntStateOf(initialDate.dayOfMonth) }
+    SleepDownPickerDialog(
+        show = show,
+        title = "选择截止日期",
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        config = config,
+        contentPadding = PaddingValues(SleepDownDesignTokens.QuickSheet.PickerContentPadding)
+    ) {
+        val maxDay = YearMonth.of(year, month).lengthOfMonth()
+        LaunchedEffect(maxDay) {
+            if (day > maxDay) day = maxDay
+        }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val fontScale = LocalDensity.current.fontScale
+            val compactPicker = maxWidth < 300.dp || fontScale > 1.12f
+            val pickerContentColor = LocalContentColor.current
+            val pickerTextStyle = MiuixTheme.textStyles.title1.copy(
+                color = pickerContentColor,
+                fontSize = when {
+                    maxWidth < 270.dp || fontScale > 1.32f -> 21.sp
+                    compactPicker -> 24.sp
+                    else -> 28.sp
+                }
+            )
+            val pickerColors = NumberPickerDefaults.colors(
+                selectedTextColor = pickerContentColor,
+                unselectedTextColor = pickerContentColor.copy(alpha = 0.34f),
+                disabledSelectedTextColor = pickerContentColor.copy(alpha = 0.55f),
+                disabledUnselectedTextColor = pickerContentColor.copy(alpha = 0.22f)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (compactPicker) 4.dp else 8.dp)
+            ) {
+                NumberPicker(
+                    value = year,
+                    onValueChange = { year = it },
+                    range = 2000..2100,
+                    visibleItemCount = 3,
+                    label = { "${it}年" },
+                    colors = pickerColors,
+                    textStyle = pickerTextStyle,
+                    modifier = Modifier.weight(if (compactPicker) 1.65f else 1.5f)
+                )
+                NumberPicker(
+                    value = month,
+                    onValueChange = { month = it },
+                    range = 1..12,
+                    visibleItemCount = 3,
+                    label = { "${it}月" },
+                    colors = pickerColors,
+                    textStyle = pickerTextStyle,
+                    modifier = Modifier.weight(1f)
+                )
+                NumberPicker(
+                    value = day.coerceAtMost(maxDay),
+                    onValueChange = { day = it },
+                    range = 1..maxDay,
+                    visibleItemCount = 3,
+                    label = { "${it}日" },
+                    colors = pickerColors,
+                    textStyle = pickerTextStyle,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SleepDownDesignTokens.Dialog.ActionSpacing)
+        ) {
+            QuickSheetLiquidAction(
+                label = "取消",
+                enabled = true,
+                backdrop = backdrop,
+                config = config,
+                modifier = Modifier.weight(1f),
+                height = SleepDownDesignTokens.CenteredDialog.ActionHeight,
+                onClick = onDismiss
+            )
+            QuickSheetLiquidAction(
+                label = "确定",
+                enabled = true,
+                backdrop = backdrop,
+                config = config,
+                modifier = Modifier.weight(1f),
+                primary = true,
+                height = SleepDownDesignTokens.CenteredDialog.ActionHeight,
+                onClick = {
+                    onConfirm(LocalDate.of(year, month, day.coerceAtMost(maxDay)))
+                }
             )
         }
     }

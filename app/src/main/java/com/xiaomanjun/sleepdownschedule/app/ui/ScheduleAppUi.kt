@@ -2865,6 +2865,7 @@ fun CourseScheduleAppUi(
                                     todos = todos,
                                     config = state.config,
                                     bottomPadding = DockScrollPadding,
+                                    backdrop = centeredDialogSceneBackdrop,
                                     onAdd = { title, dueDate -> viewModel.addTodo(title, dueDate) },
                                     onToggleDone = { todo, done -> viewModel.setTodoDone(todo, done) },
                                     onDelete = { todo -> viewModel.deleteTodo(todo) }
