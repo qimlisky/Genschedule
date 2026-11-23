@@ -364,6 +364,9 @@ internal fun SinglePillWeekScheduleScreen(
     // boundless mode the rail is narrowed so the period/time header shifts left, the left
     // clearance to the grid shrinks, and the freed width flows into every course column equally.
     val boundless = style == WeekViewStyle.BOUNDLESS
+    // 删掉那一行周次切换后，每节再多 2dp，把省下来的高度补偿回课表。
+    val weekGridRowHeight =
+        if (boundless) cardHeight else cardHeight + WeekGridRowHeightCompensation
     val rowHeaderWidth = if (boundless) BoundlessWeekRowHeaderWidth else 38.dp //56.dp
     val today = LocalDate.now()
     val weekStart = scheduleWeekStartDate(state.config, displayWeek, today)
@@ -614,25 +617,8 @@ internal fun SinglePillWeekScheduleScreen(
                 // bar) when the user scrolls up.
                 Spacer(Modifier.height(boundlessHeaderOffset))
             } else {
+                // 周次切换行（‹ 第N周 ›）已移除：翻周仍可横滑，切换课表仍走长按 pill。
                 Spacer(Modifier.height(topSpacerHeight))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    WeekSwitchButton(-1, state.config, headerBackdrop, enabled = displayWeek > 1) { onSwipeWeek(-1) }
-                    Text(
-                        text = "第${displayWeek}周",
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        color = textColor
-                    )
-                    WeekSwitchButton(1, state.config, headerBackdrop, enabled = displayWeek < state.config.totalWeeks) { onSwipeWeek(1) }
-                }
             }
 
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -678,7 +664,7 @@ internal fun SinglePillWeekScheduleScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(cardHeight * state.periods.size + supplementaryHeight + editControlBottomOverflow)
+                        .height(weekGridRowHeight * state.periods.size + supplementaryHeight + editControlBottomOverflow)
                         .then(if (retainEditControlOverflow) Modifier else Modifier.clipToBounds())
                 ) {
                     Column(
@@ -690,11 +676,11 @@ internal fun SinglePillWeekScheduleScreen(
                         // When the row is too short to render the full period-number plus
                         // two-time-line stack without clipping, keep only the period number.
                         val showTimeColumn =
-                            cardHeight.value >= minimumWeekTimelineRowHeightDp(density.fontScale)
+                            weekGridRowHeight.value >= minimumWeekTimelineRowHeightDp(density.fontScale)
                         state.periods.forEach { period ->
                             Box(
                                 modifier = Modifier
-                                    .height(cardHeight)
+                                    .height(weekGridRowHeight)
                                     .fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -770,7 +756,7 @@ internal fun SinglePillWeekScheduleScreen(
                                 courses = oldCourses,
                                 weekdays = outgoingWeekdays.value,
                                 periods = state.periods,
-                                cardHeight = cardHeight,
+                                cardHeight = weekGridRowHeight,
                                 cardColor = cardColor,
                                 backdrop = backdrop,
                                 // This subtree is recorded into stationaryCoursesBackdrop. It must
@@ -796,7 +782,7 @@ internal fun SinglePillWeekScheduleScreen(
                                 // The parent reserves the bottom gutter. Allow the pager's extra
                                 // top gutter to extend above it without compressing the last row.
                                 .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                                .height(cardHeight * state.periods.size + supplementaryHeight + editControlOverflow + editControlBottomOverflow),
+                                .height(weekGridRowHeight * state.periods.size + supplementaryHeight + editControlOverflow + editControlBottomOverflow),
                             userScrollEnabled = !weekEditMode,
                             // Keep the pager topology stable while a home overlay opens/closes.
                             // Disposing the adjacent week at the exact frame Personalization
@@ -825,7 +811,7 @@ internal fun SinglePillWeekScheduleScreen(
                                 showSupplementaryRows = supplementaryRowCount > 0,
                                 weekdays = pageWeekdays,
                                 periods = state.periods,
-                                cardHeight = cardHeight,
+                                cardHeight = weekGridRowHeight,
                                 cardColor = cardColor,
                                 backdrop = backdrop,
                                 // The lifted combined backdrop is reserved for WeekEditOverlayHost,
@@ -1389,6 +1375,9 @@ internal enum class WeekdayTodayStyle {
 internal val BoundlessWeekHeaderRowHeight = 46.dp
 internal val BoundlessWeekRowHeaderWidth = 44.dp
 internal val BoundlessWeekGridEndPadding = 4.dp
+
+/** 删掉周次切换行后，每个节次行固定多出的一点高度，用来补偿被移除的那一行。 */
+private val WeekGridRowHeightCompensation = 2.dp
 
 /**
  * The boundless week header lives on the app top bar layer (above the top gradient blur), so the
