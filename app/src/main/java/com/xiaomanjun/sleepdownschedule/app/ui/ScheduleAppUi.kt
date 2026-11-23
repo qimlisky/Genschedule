@@ -559,7 +559,8 @@ internal val HomeHeaderGlassBlur = 2.dp
 internal val HomeHeaderGlassLensHeight = 12.dp
 internal val HomeHeaderGlassLensAmount = 24.dp
 internal val HomeLightGlassSurfaceColor = ComposeColor(0xFFF2F4F8)
-internal val HomeLightGlassGradientColor = ComposeColor(0xFFF7F8FB)
+// 顶部玻璃渐变的底色，比上一版再淡一档，避免顶部比课程表背景更“实”。
+internal val HomeLightGlassGradientColor = ComposeColor(0xFFFAFBFD)
 internal val HomeLightGlassAccentColor = ComposeColor(0xFF0A84FF)
 internal val HomeLightGlassSelectedAccentColor = ComposeColor(0xFF006FD6)
 internal const val HomeLightGlassChromeTintAlpha = 0.54f
@@ -4569,7 +4570,7 @@ fun HomeTopGradientBlur(
     height: Dp = HomeTopOverlayHeight
 ) {
     val lightGlass = glassUsesLightStyle(config)
-    val tintColor = if (lightGlass) HomeLightGlassGradientColor else ComposeColor(0xFF111111)
+    val tintColor = if (lightGlass) HomeLightGlassGradientColor else ComposeColor(0xFF161616)
     Box(modifier = modifier) {
         ProgressiveBackdropBlur(
             backdrop = backdrop,
