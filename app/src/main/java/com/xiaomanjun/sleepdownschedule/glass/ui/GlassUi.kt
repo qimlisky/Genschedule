@@ -120,6 +120,12 @@ val LocalCourseCardPalette = compositionLocalOf { DefaultCourseCardPalette }
 val LocalCourseCardColorAssignments = compositionLocalOf<Map<String, Long>> { emptyMap() }
 
 /**
+ * 无壁纸时课程表页面的底色。待办页复用同一个值，让两个 tab 的背景是同一种颜色。
+ */
+fun homeNoWallpaperBackgroundColor(dark: Boolean): Color =
+    if (dark) Color(0xFF1B1B1F) else Color(0xFFD4DDEB)
+
+/**
  * Palette the per-course colour pickers offer, i.e. exactly the colours the cards can take.
  *
  * Sourced from [LocalCourseCardPalette] so a picker never offers a swatch the schedule will not

@@ -1086,7 +1086,7 @@ fun HomeBackdropFallback(noWallpaper: Boolean = true) {
     Canvas(Modifier.fillMaxSize()) {
         if (noWallpaper) {
             // 无壁纸时背景带一点点灰，深浅色模式都调。整体比上一版略淡一档。
-            drawRect(if (dark) ComposeColor(0xFF1B1B1F) else ComposeColor(0xFFD4DDEB))
+            drawRect(homeNoWallpaperBackgroundColor(dark))
             return@Canvas
         }
         drawRect(colors.background)
