@@ -18,16 +18,35 @@ val releaseStoreFilePath = releaseSecret("sleepdown.releaseStoreFile", "SLEEPDOW
 val releaseStorePassword = releaseSecret("sleepdown.releaseStorePassword", "SLEEPDOWN_RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = releaseSecret("sleepdown.releaseKeyAlias", "SLEEPDOWN_RELEASE_KEY_ALIAS")
 val releaseKeyPassword = releaseSecret("sleepdown.releaseKeyPassword", "SLEEPDOWN_RELEASE_KEY_PASSWORD")
+
+// Android Studio「Generate Signed Bundle or APK」向导注入的签名参数。向导不把它们写进任何配置文件，
+// 而是触发构建时以 -P 参数传给 Gradle；AGP 读到四项齐全的值后会建一个名为 externalOverride 的签名
+// 配置覆盖该次构建的签名配置，所以这里只需要认可它们，不需要在本脚本里再建一遍 signing config。
+val ideStoreFilePath = providers.gradleProperty("android.injected.signing.store.file").orNull
+val ideStorePassword = providers.gradleProperty("android.injected.signing.store.password").orNull
+val ideKeyAlias = providers.gradleProperty("android.injected.signing.key.alias").orNull
+val ideKeyPassword = providers.gradleProperty("android.injected.signing.key.password").orNull
+
 val remoteConfigSecret = releaseSecret("sleepdown.remoteConfigSecret", "SLEEPDOWN_REMOTE_CONFIG_SECRET").orEmpty()
 val skipReleaseResourceShrink = providers.gradleProperty("sleepdown.skipReleaseResourceShrink")
     .map(String::toBoolean)
     .getOrElse(false)
-val hasReleaseSigning = listOf(
+val hasConfiguredReleaseSigning = listOf(
     releaseStoreFilePath,
     releaseStorePassword,
     releaseKeyAlias,
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
+
+// 向导那四项必须一起齐全才算数：只认得半套等于没有签名身份。
+val hasIdeReleaseSigning = listOf(
+    ideStoreFilePath,
+    ideStorePassword,
+    ideKeyAlias,
+    ideKeyPassword
+).all { !it.isNullOrBlank() }
+
+val hasReleaseSigning = hasConfiguredReleaseSigning || hasIdeReleaseSigning
 
 @Suppress("UnstableApiUsage")
 android {
@@ -65,8 +84,8 @@ android {
         applicationId = "com.xiaomanjun.sleepdownschedule"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "1.2.5_beta4"
+        versionCode = 32
+        versionName = "1.2.6_beta12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SLEEPDOWN_API_BASE_URL", "\"https://api.sleepdownschedule.cn\"")
         buildConfigField(
@@ -81,7 +100,9 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseSigning) {
+        // 只认四项 sleepdown.release* 的值：向导那次构建的签名由 AGP 的 externalOverride 负责，
+        // 这里没有可用的明文值，混进来会在 requireNotNull 处直接崩在配置阶段。
+        if (hasConfiguredReleaseSigning) {
             create("release") {
                 storeFile = file(requireNotNull(releaseStoreFilePath))
                 storePassword = releaseStorePassword
@@ -129,6 +150,21 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
         }
+        // 基线配置 / Macrobenchmark 插件会在配置阶段从 release 派生这两个构建类型（前缀 nonMinified / benchmark），
+        // 并在运行时补 matchingFallbacks = ["release"]。但那件事发生在插件回调里，Android Studio 的
+        // 依赖分析只读构建脚本里解析出来的 DSL 模型，看不到插件补的那份，于是对比 :kyant-backdrop 时
+        // 会报 "No build type in module 'kyant-backdrop' matches build type 'benchmarkRelease' / nonMinifiedRelease"。
+        // 这里显式声明出来，就是为了把 matchingFallbacks 落进脚本本身。插件发现同名类型已存在时会走
+        // “保留已声明配置”的分支，只覆盖它自己需要的那几项（isDebuggable / isProfileable / signing 等），
+        // 所以 initWith(release) 得到的 minify、shrink、proguardFiles 与插件自己创建的结果一致。
+        create("nonMinifiedRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+        }
+        create("benchmarkRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+        }
     }
 
     flavorDimensions += "distribution"
@@ -163,7 +199,8 @@ tasks.configureEach {
             check(hasReleaseSigning) {
                 "SleepDown release signing is missing. Configure sleepdown.releaseStoreFile, " +
                     "sleepdown.releaseStorePassword, sleepdown.releaseKeyAlias and " +
-                    "sleepdown.releaseKeyPassword (or the matching SLEEPDOWN_RELEASE_* environment variables)."
+                    "sleepdown.releaseKeyPassword (or the matching SLEEPDOWN_RELEASE_* environment variables), " +
+                    "or build through the Android Studio 'Generate Signed Bundle or APK' wizard."
             }
         }
     }
