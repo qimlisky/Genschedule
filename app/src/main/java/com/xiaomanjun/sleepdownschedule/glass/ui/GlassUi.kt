@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,7 +44,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 //import androidx.compose.ui.graphics.drawscope.drawOutline
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1437,34 +1435,34 @@ fun CourseGlassCard(
             )
         }
         content()
-        // The hairline is drawn on an outline inset by half the stroke so the whole stroke lands
-        // inside the card. A centred border would spill half of itself into the 4dp gutter the
-        // week grid leaves between cards.
+        // The hairline strokes the card's real outline and is clipped by the same shape, so only
+        // its inner half survives and the visible width stays constant on edges and corners.
+        // Shrinking the bounds while keeping the corner radius cannot produce an equidistant
+        // inset for continuous (squircle) corners: the arc drifts inward there and leaves a
+        // pixel-scale sliver of the card tint outside the white edge, which reads as a coloured
+        // rim at the corners in light mode.
         //管理课程卡片的边线
         if (cardOutline) {
             Box(
                 Modifier
                     .matchParentSize()
+                    .clip(shape)
                     .drawBehind {
                         val w = ceil(2.dp.toPx()).coerceIn(1f, size.minDimension / 2f)
                         if (size.minDimension < w * 2f) return@drawBehind
-                        // 整条描边必须落在卡内：周视图静态卡的祖先节点带 clipToBounds，居中画
-                        // 时卡外那半边会被矩形切掉，只剩直边的半条、圆角却是满宽，看着粗细不均。
-                        // 拖动浮卡没有那层裁切，所以同一段代码在两张卡上的观感曾经不一样。
-                        translate(w / 2f, w / 2f) {
-                            drawOutline(
-                                outline = shape.createOutline(
-                                    size = Size(size.width - w, size.height - w),
-                                    layoutDirection = layoutDirection,
-                                    density = this
-                                ),
-                                color = Color(0xE8FFFFFF),
-                                alpha = 0.6f,
-                                style = Stroke(width = w)
-                            )
-                        }
+                        // w 是可见宽度：整宽 2w 的描边以卡片轮廓为中心画，外侧一半被上面的
+                        // clip 裁掉，于是直边和圆角都是同样的视觉粗细，也不会露出卡面色边。
+                        drawOutline(
+                            outline = shape.createOutline(
+                                size = size,
+                                layoutDirection = layoutDirection,
+                                density = this
+                            ),
+                            color = Color(0xE8FFFFFF),
+                            alpha = 0.6f,
+                            style = Stroke(width = w * 2f)
+                        )
                     }
-                    .clip(shape)
             )
         }
         if (pressed) {
