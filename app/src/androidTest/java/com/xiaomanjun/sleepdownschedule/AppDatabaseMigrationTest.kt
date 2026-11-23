@@ -33,6 +33,20 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun migrate39To40CreatesTodoTable() {
+        helper.createDatabase(TEST_DATABASE, 39).close()
+
+        helper.runMigrationsAndValidate(
+            TEST_DATABASE,
+            APP_DATABASE_VERSION,
+            true,
+            *APP_DATABASE_MIGRATIONS.toTypedArray()
+        ).use { database ->
+            assertSingleValue(database, "SELECT COUNT(*) FROM todos", 0)
+        }
+    }
+
+    @Test
     fun migrate36To37PreservesCoursesAndAddsExactTimeAndColorColumns() {
         helper.createDatabase(TEST_DATABASE, 36).use { database ->
             database.execSQL(

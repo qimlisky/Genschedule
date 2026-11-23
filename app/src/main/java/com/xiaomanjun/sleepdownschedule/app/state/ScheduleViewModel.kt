@@ -7,6 +7,8 @@ import com.xiaomanjun.sleepdownschedule.feature.schedule.*
 import com.xiaomanjun.sleepdownschedule.core.wallpaper.*
 import com.xiaomanjun.sleepdownschedule.domain.schedule.PeriodTopologyOperation
 import com.xiaomanjun.sleepdownschedule.feature.reminder.NotificationScheduler
+import com.xiaomanjun.sleepdownschedule.feature.todo.TodoReminder
+import com.xiaomanjun.sleepdownschedule.model.TodoEntity
 
 import com.xiaomanjun.sleepdownschedule.feature.agent.*
 
@@ -55,6 +57,11 @@ class ScheduleViewModel(
         .map { it.config }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), defaultConfig())
+    val todos: StateFlow<List<TodoEntity>> = repository.todos.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
     val snackbar = MutableStateFlow<String?>(null)
     // Each schedule keeps one complete pending personalization snapshot. The signal is conflated,
     // while the map preserves the latest snapshot for every schedule, so rapid edits never replay
@@ -75,6 +82,7 @@ class ScheduleViewModel(
         viewModelScope.launch {
             repository.ensureDefaults()
             refreshCoordinator.refreshNow()
+            rescheduleTodoReminders()
         }
         viewModelScope.launch {
             for (ignored in personalizationSaveSignal) {
@@ -104,6 +112,32 @@ class ScheduleViewModel(
                 }
             }
         }
+    }
+
+    fun addTodo(title: String, dueDate: LocalDate) = viewModelScope.launch {
+        try {
+            repository.addTodo(title, dueDate)
+        } catch (error: Throwable) {
+            snackbar.value = error.message ?: "待办添加失败，请重试"
+        }
+        rescheduleTodoReminders()
+    }
+
+    fun setTodoDone(todo: TodoEntity, done: Boolean) = viewModelScope.launch {
+        runCatching { repository.setTodoDone(todo.id, done) }
+            .onFailure { Log.w("ScheduleViewModel", "Todo update failed", it) }
+        rescheduleTodoReminders()
+    }
+
+    fun deleteTodo(todo: TodoEntity) = viewModelScope.launch {
+        runCatching { repository.deleteTodo(todo.id) }
+            .onFailure { Log.w("ScheduleViewModel", "Todo delete failed", it) }
+        rescheduleTodoReminders()
+    }
+
+    private suspend fun rescheduleTodoReminders() {
+        runCatching { TodoReminder.reschedule(getApplication<Application>(), repository.undoneTodos()) }
+            .onFailure { Log.w("ScheduleViewModel", "Todo reminder reschedule failed", it) }
     }
 
     fun addCourse(course: CourseEntity) = launchCourseMutation {

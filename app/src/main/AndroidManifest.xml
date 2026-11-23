@@ -258,6 +258,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <receiver android:name=".CourseAlarmReceiver" android:exported="false" />
+        <receiver android:name=".TodoAlarmReceiver" android:exported="false" />
         <receiver android:name=".LiveUpdateActionReceiver" android:exported="false" />
         <service
             android:name=".LiveUpdateForegroundService"

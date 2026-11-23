@@ -19,6 +19,7 @@ import com.xiaomanjun.sleepdownschedule.feature.home.*
 import com.xiaomanjun.sleepdownschedule.feature.home.day.*
 import com.xiaomanjun.sleepdownschedule.feature.home.week.*
 import com.xiaomanjun.sleepdownschedule.feature.home.overlay.*
+import com.xiaomanjun.sleepdownschedule.feature.todo.TodoScreen
 
 import com.xiaomanjun.sleepdownschedule.app.config.SleepDownRemoteConfig
 import com.xiaomanjun.sleepdownschedule.core.performance.*
@@ -427,6 +428,7 @@ private fun android.view.Window.setStatusBarDarkIcons(darkIcons: Boolean) {
 
 sealed interface Screen {
     data object Home : Screen
+    data object Todo : Screen
     data object Config : Screen
 }
 
@@ -616,11 +618,13 @@ fun CourseScheduleAppUi(
     viewModel: ScheduleViewModel,
     externalIcsUri: Uri? = null,
     onExternalIcsConsumed: (Uri) -> Unit = {},
+    openTodoRequest: Boolean = false,
     onStartupContentReady: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val allSchedulesState by viewModel.allSchedulesState.collectAsStateWithLifecycle()
     val message by viewModel.snackbar.collectAsStateWithLifecycle()
+    val todos by viewModel.todos.collectAsStateWithLifecycle()
     val pickerState = rememberSchedulePickerState()
     var previewScheduleId by remember { mutableStateOf<Int?>(null) }
     var pendingPickerEditorScheduleId by remember { mutableStateOf<Int?>(null) }
@@ -689,6 +693,11 @@ fun CourseScheduleAppUi(
     var cacheHydrationJob by remember { mutableStateOf<Job?>(null) }
     var entryPrewarmJob by remember { mutableStateOf<Job?>(null) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    // 从「待办提醒」通知点进来时直接落到待办页；普通启动不受影响。
+    LaunchedEffect(openTodoRequest) {
+        if (openTodoRequest) screen = Screen.Todo
+    }
+    BackHandler(enabled = screen is Screen.Todo) { screen = Screen.Home }
     var settingsExitInterceptionRequired by remember { mutableStateOf(false) }
     var settingsExitRequest by remember { mutableIntStateOf(0) }
     var pendingSettingsExitAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -2490,7 +2499,7 @@ fun CourseScheduleAppUi(
             containerColor = ComposeColor.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                if (screen !is Screen.Config) TopBarEntranceContainer(
+                if (screen is Screen.Home) TopBarEntranceContainer(
                     phase = startupPhase,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2632,6 +2641,8 @@ fun CourseScheduleAppUi(
                             }
                         }
                     } else if (screen is Screen.Config) {
+                        Box(Modifier.fillMaxSize().background(settingsPageBackground(settingsVisualConfig(state.config))))
+                    } else if (screen is Screen.Todo) {
                         Box(Modifier.fillMaxSize().background(settingsPageBackground(settingsVisualConfig(state.config))))
                     } else {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
@@ -2838,6 +2849,16 @@ fun CourseScheduleAppUi(
                                     }
                                 )
                             }
+                            Screen.Todo -> Box(Modifier.fillMaxSize()) {
+                                TodoScreen(
+                                    todos = todos,
+                                    config = state.config,
+                                    bottomPadding = DockScrollPadding,
+                                    onAdd = { title, dueDate -> viewModel.addTodo(title, dueDate) },
+                                    onToggleDone = { todo, done -> viewModel.setTodoDone(todo, done) },
+                                    onDelete = { todo -> viewModel.deleteTodo(todo) }
+                                )
+                            }
                             Screen.Config -> Box(Modifier.fillMaxSize()) {
                                 SettingsScreen(
                                         page = SettingsPage.Root,
@@ -2883,7 +2904,7 @@ fun CourseScheduleAppUi(
                 showScheduleEntryPill = false
                 if (pickerState.phase is CustomizeUiState.ShowingEntryButton) pickerState.phase = CustomizeUiState.Home
             }
-            if (screen is Screen.Home || screen is Screen.Config) {
+            if (screen is Screen.Home || screen is Screen.Todo || screen is Screen.Config) {
                 DockEntranceContainer(
                     phase = startupPhase,
                     modifier = Modifier
@@ -2895,6 +2916,7 @@ fun CourseScheduleAppUi(
                         backdrop = chromeBackdrop,
                         config = if (screen is Screen.Home) visualState.config else state.config,
                         onHome = { requestSettingsExit { screen = Screen.Home } },
+                        onTodo = { requestSettingsExit { screen = Screen.Todo } },
                         onConfig = {
                             screen = Screen.Config
                         }
@@ -4344,6 +4366,7 @@ private fun rootTopBarLayoutHeight(
             }
         }
         Screen.Config -> detailTopOverlayHeight()
+        Screen.Todo -> detailTopOverlayHeight()
     }
 }
 
@@ -5162,6 +5185,7 @@ fun FloatingDock(
     modifier: Modifier = Modifier,
     previewMode: Boolean = false,
     onHome: () -> Unit,
+    onTodo: () -> Unit = {},
     onConfig: () -> Unit
 ) {
     val adaptiveGlass = LocalAdaptiveGlass.current
@@ -5222,11 +5246,23 @@ fun FloatingDock(
         if (backdrop != null) {
             CompositionLocalProvider(LocalContentColor provides dockTextColor) {
                 LiquidBottomTabs(
-                    selectedTabIndex = { if (selected is Screen.Home) 0 else 1 },
-                    onTabSelected = { index -> if (index == 0) onHome() else onConfig() },
+                    selectedTabIndex = {
+                        when (selected) {
+                            is Screen.Home -> 0
+                            is Screen.Todo -> 1
+                            is Screen.Config -> 2
+                        }
+                    },
+                    onTabSelected = { index ->
+                        when (index) {
+                            0 -> onHome()
+                            1 -> onTodo()
+                            else -> onConfig()
+                        }
+                    },
                     backdrop = backdrop,
-                    tabsCount = 2,
-                    modifier = Modifier.width(140.dp),
+                    tabsCount = 3,
+                    modifier = Modifier.width(216.dp),
                     containerHeight = 54.dp,
                     indicatorHeight = 46.dp,
                     blurRadius = homeChromeBlur(1.3.dp, config),
@@ -5249,16 +5285,20 @@ fun FloatingDock(
                     LiquidBottomTab(onClick = onHome) {
                         DockTabContent(R.drawable.ic_courses, "课程", iconSize = 23.dp)
                     }
+                    LiquidBottomTab(onClick = onTodo) {
+                        DockTabContent(R.drawable.ic_todo, "待办", iconSize = 23.dp)
+                    }
                     LiquidBottomTab(onClick = onConfig) {
                         DockTabContent(R.drawable.ic_settings, "设置", iconSize = 24.dp)
                     }
                 }
             }
         } else {
-            GlassPill(backdrop = null, config = config, modifier = Modifier.width(140.dp)) {
+            GlassPill(backdrop = null, config = config, modifier = Modifier.width(218.dp)) {
                 Row(modifier = Modifier.height(54.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DockItem(selected is Screen.Home, null, config, R.drawable.ic_courses, "课程", onHome)
-                    DockItem(selected is Screen.Config, null, config, R.drawable.ic_settings, "设置", onConfig)
+                    DockItem(selected is Screen.Home, null, config, R.drawable.ic_courses, "课程", onHome, width = 70.dp)
+                    DockItem(selected is Screen.Todo, null, config, R.drawable.ic_todo, "待办", onTodo, width = 70.dp)
+                    DockItem(selected is Screen.Config, null, config, R.drawable.ic_settings, "设置", onConfig, width = 70.dp)
                 }
             }
         }
@@ -7546,7 +7586,7 @@ fun LiquidControlToggle(
 }
 
 @Composable
-fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntity, iconRes: Int, label: String, onClick: () -> Unit) {
+fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntity, iconRes: Int, label: String, onClick: () -> Unit, width: Dp = 78.dp) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     Box(
@@ -7554,7 +7594,7 @@ fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntit
             .clip(Capsule())
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .height(60.dp)
-            .width(78.dp),
+            .width(width),
         contentAlignment = Alignment.Center
     ) {
         if (pressed) {

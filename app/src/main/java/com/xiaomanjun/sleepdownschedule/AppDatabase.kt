@@ -4,7 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 
-internal const val APP_DATABASE_VERSION = 39
+internal const val APP_DATABASE_VERSION = 40
 
 @Database(
     entities = [
@@ -16,7 +16,8 @@ internal const val APP_DATABASE_VERSION = 39
         com.xiaomanjun.sleepdownschedule.model.PeriodSchemeTimeEntity::class,
         com.xiaomanjun.sleepdownschedule.model.AgentDailySessionEntity::class,
         com.xiaomanjun.sleepdownschedule.model.AgentMessageEntity::class,
-        com.xiaomanjun.sleepdownschedule.feature.widget.WidgetAppearanceEntity::class
+        com.xiaomanjun.sleepdownschedule.feature.widget.WidgetAppearanceEntity::class,
+        com.xiaomanjun.sleepdownschedule.model.TodoEntity::class
     ],
     version = APP_DATABASE_VERSION,
     exportSchema = true
@@ -29,4 +30,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun scheduleProfileDao(): com.xiaomanjun.sleepdownschedule.data.local.ScheduleProfileDao
     abstract fun widgetAppearanceDao(): com.xiaomanjun.sleepdownschedule.feature.widget.WidgetAppearanceDao
     abstract fun agentDao(): com.xiaomanjun.sleepdownschedule.data.local.AgentDao
+    abstract fun todoDao(): com.xiaomanjun.sleepdownschedule.data.local.TodoDao
 }
