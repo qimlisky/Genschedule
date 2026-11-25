@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.core.view.WindowCompat
@@ -228,11 +229,14 @@ private fun android.view.Window.makeSystemBarsTransparent() {
 }
 
 internal fun android.view.Window.applyAppThemeSurface(darkTheme: Boolean) {
-    val backgroundColor = if (darkTheme) {
-        android.graphics.Color.BLACK
-    } else {
-        android.graphics.Color.rgb(0xCD, 0xD7, 0xE9)
-    }
-    setBackgroundDrawable(android.graphics.drawable.ColorDrawable(backgroundColor))
-    decorView.setBackgroundColor(backgroundColor)
+    applyWindowSurface(appThemeWindowBackgroundColor(darkTheme).toArgb())
+}
+
+/**
+ * 内容区画不到的那一条（状态栏下面、导航手势条处）露出来的就是窗口底色。
+ * 页面切换时由页面把当前底色推过来，别让这条比页面更蓝或更黑。
+ */
+internal fun android.view.Window.applyWindowSurface(colorArgb: Int) {
+    setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colorArgb))
+    decorView.setBackgroundColor(colorArgb)
 }

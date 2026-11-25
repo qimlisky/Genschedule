@@ -1136,6 +1136,16 @@ fun CourseScheduleAppUi(
             darkIcons = if (screen is Screen.Home) homeStatusBarDarkIcons else !appDarkTheme
         )
     }
+    // 状态栏那一条露的是窗口底色（内容区画不到那里），所以它得跟着当前页面走：
+    // 课程/待办用课表底色，设置页用设置页底色，否则会出现一条比页面更蓝的带子。
+    val windowSurfaceColor = when (screen) {
+        Screen.Home, Screen.Todo -> homeNoWallpaperBackgroundColor(appDarkTheme)
+        Screen.Config -> settingsPageBackground(state.config)
+        else -> appThemeWindowBackgroundColor(appDarkTheme)
+    }
+    LaunchedEffect(windowSurfaceColor, context) {
+        context.findActivity()?.window?.applyWindowSurface(windowSurfaceColor.toArgb())
+    }
     val expectedWallpaperRenderKey = homeWallpaperRenderKey(
         visualState.config,
         appUsesDarkTheme(visualState.config)

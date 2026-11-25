@@ -126,6 +126,13 @@ fun homeNoWallpaperBackgroundColor(dark: Boolean): Color =
     if (dark) Color(0xFF1B1B1F) else Color(0xFFD4DDEB)
 
 /**
+ * 窗口兜底底色（历史值）：只出现在内容区画不到的那一条（状态栏下、导航手势条处）。
+ * 页面会自己把真正常用的底色推给窗口，这个值别跟着 [homeNoWallpaperBackgroundColor] 一起调。
+ */
+fun appThemeWindowBackgroundColor(dark: Boolean): Color =
+    if (dark) Color.Black else Color(0xFFCDD7E9)
+
+/**
  * Palette the per-course colour pickers offer, i.e. exactly the colours the cards can take.
  *
  * Sourced from [LocalCourseCardPalette] so a picker never offers a swatch the schedule will not
