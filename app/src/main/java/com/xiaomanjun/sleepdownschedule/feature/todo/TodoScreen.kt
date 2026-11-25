@@ -596,6 +596,20 @@ private fun TodoRow(
             Spacer(Modifier.height(3.dp))
             Text(text = dueText, color = dueColor, fontSize = 12.sp)
         }
+        // 已完成的条目滑动删除不明显，给一个看得见的删除入口（点它只删这一条，不会切换完成状态）。
+        if (todo.done) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "删除",
+                color = Color(0xFFE5484D),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDelete)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
     }
 }
 
