@@ -16,7 +16,7 @@ import com.xiaomanjun.sleepdownschedule.core.identity.AppDistribution
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconManager
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconMode
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconStyle
-import com.xiaomanjun.sleepdownschedule.feature.update.GiteeAppUpdater
+import com.xiaomanjun.sleepdownschedule.feature.update.SleepDownUpdater
 import com.xiaomanjun.sleepdownschedule.feature.agent.*
 import android.content.Context
 import android.net.Uri
@@ -101,7 +101,7 @@ fun GeneralSettingsScreen(
     var appIconStyle by remember(context) {
         mutableStateOf(AppIconManager.currentStyle(context))
     }
-    var includeBetaUpdates by remember(context) { mutableStateOf(GiteeAppUpdater.includesBeta(context)) }
+    var includeBetaUpdates by remember(context) { mutableStateOf(SleepDownUpdater.includesBeta(context)) }
     LaunchedEffect(state.config) {
         if (hasLocalEdits) {
             val rebased = state.config.withGeneralSettingsFrom(draft)
@@ -246,7 +246,7 @@ fun GeneralSettingsScreen(
                     SettingsDivider()
                     SettingsToggleRow(
                         title = "自动检查更新",
-                        subtitle = "每天首次打开应用时检查 Gitee 上的新版本。",
+                        subtitle = "每天首次打开应用时检查 GitHub 上的新版本。",
                         checked = draft.autoCheckUpdates,
                         backdrop = backdrop,
                         onCheckedChange = { applyChange(draft.copy(autoCheckUpdates = it)) }
@@ -260,7 +260,7 @@ fun GeneralSettingsScreen(
                         backdrop = backdrop,
                         onCheckedChange = {
                             includeBetaUpdates = it
-                            GiteeAppUpdater.setIncludesBeta(context, it)
+                            SleepDownUpdater.setIncludesBeta(context, it)
                         }
                     )
                 }

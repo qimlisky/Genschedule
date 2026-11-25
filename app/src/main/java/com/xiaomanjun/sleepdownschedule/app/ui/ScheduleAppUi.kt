@@ -1063,23 +1063,23 @@ fun CourseScheduleAppUi(
         ActivityResultContracts.StartActivityForResult()
     ) {
         val apk = automaticDownloadedUpdate
-        if (apk != null && GiteeAppUpdater.canRequestPackageInstalls(context)) {
-            runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+        if (apk != null && SleepDownUpdater.canRequestPackageInstalls(context)) {
+            runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                 .onFailure { automaticUpdateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
         }
     }
-    fun downloadAutomaticUpdate(release: GiteeReleaseInfo) {
+    fun downloadAutomaticUpdate(release: AppReleaseInfo) {
         if (release.apkUrl == null) {
             automaticUpdateDialog = SettingsUpdateDialog.NoApk(release)
             return
         }
         automaticUpdateDialog = SettingsUpdateDialog.Downloading(release)
         appScope.launch {
-            GiteeAppUpdater.downloadApk(context, release).fold(
+            SleepDownUpdater.downloadApk(context, release).fold(
                 onSuccess = { apk ->
                     automaticDownloadedUpdate = apk
-                    if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
-                        runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+                    if (SleepDownUpdater.canRequestPackageInstalls(context)) {
+                        runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                             .onSuccess { automaticUpdateDialog = null }
                             .onFailure { automaticUpdateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
                     } else {
@@ -1093,12 +1093,12 @@ fun CourseScheduleAppUi(
     LaunchedEffect(state.loaded, state.config.autoCheckUpdates, currentVersionName) {
         if (!state.loaded) return@LaunchedEffect
         if (!AppDistribution.supportsSelfUpdate) return@LaunchedEffect
-        GiteeAppUpdater.restoreCachedStatus(context, currentVersionName)
-        if (!state.config.autoCheckUpdates || !GiteeAppUpdater.shouldRunDailyCheck(context)) return@LaunchedEffect
-        GiteeAppUpdater.markDailyCheckStarted(context)
-        GiteeAppUpdater.checkForUpdate(context, currentVersionName).onSuccess { result ->
-            GiteeAppUpdater.recordCheckResult(context, result)
-            if (result is GiteeUpdateCheckResult.UpdateAvailable) {
+        SleepDownUpdater.restoreCachedStatus(context, currentVersionName)
+        if (!state.config.autoCheckUpdates || !SleepDownUpdater.shouldRunDailyCheck(context)) return@LaunchedEffect
+        SleepDownUpdater.markDailyCheckStarted(context)
+        SleepDownUpdater.checkForUpdate(context, currentVersionName).onSuccess { result ->
+            SleepDownUpdater.recordCheckResult(context, result)
+            if (result is UpdateCheckResult.UpdateAvailable) {
                 automaticUpdateDialog = SettingsUpdateDialog.Available(result.release)
             }
         }
@@ -4187,12 +4187,12 @@ fun CourseScheduleAppUi(
             onRetry = {
                 automaticUpdateDialog = SettingsUpdateDialog.Checking
                 appScope.launch {
-                    automaticUpdateDialog = GiteeAppUpdater.checkForUpdate(context, currentVersionName).fold(
+                    automaticUpdateDialog = SleepDownUpdater.checkForUpdate(context, currentVersionName).fold(
                         onSuccess = { result ->
-                            GiteeAppUpdater.recordCheckResult(context, result)
+                            SleepDownUpdater.recordCheckResult(context, result)
                             when (result) {
-                                is GiteeUpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
-                                is GiteeUpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
+                                is UpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
+                                is UpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
                             }
                         },
                         onFailure = { SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
@@ -4208,7 +4208,7 @@ fun CourseScheduleAppUi(
                 screen = Screen.Config
             },
             onRequestInstallPermission = {
-                automaticInstallPermissionLauncher.launch(GiteeAppUpdater.unknownSourcesSettingsIntent(context))
+                automaticInstallPermissionLauncher.launch(SleepDownUpdater.unknownSourcesSettingsIntent(context))
             }
         )
 
@@ -8024,9 +8024,9 @@ fun SettingsRootScreen(
         }.getOrDefault("SleepDown课程表")
     }
 
-    val updateAvailable by GiteeAppUpdater.updateAvailable.collectAsStateWithLifecycle()
+    val updateAvailable by SleepDownUpdater.updateAvailable.collectAsStateWithLifecycle()
     LaunchedEffect(versionName) {
-        GiteeAppUpdater.restoreCachedStatus(context, versionName)
+        SleepDownUpdater.restoreCachedStatus(context, versionName)
     }
     var updateDialog by remember { mutableStateOf<SettingsUpdateDialog?>(null) }
     var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
@@ -8034,8 +8034,8 @@ fun SettingsRootScreen(
         ActivityResultContracts.StartActivityForResult()
     ) {
         val apk = downloadedUpdate
-        if (apk != null && GiteeAppUpdater.canRequestPackageInstalls(context)) {
-            runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+        if (apk != null && SleepDownUpdater.canRequestPackageInstalls(context)) {
+            runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                 .onFailure { updateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
         }
     }
@@ -8043,14 +8043,14 @@ fun SettingsRootScreen(
     fun checkForUpdate() {
         if (updateDialog is SettingsUpdateDialog.Checking || updateDialog is SettingsUpdateDialog.Downloading) return
         updateDialog = SettingsUpdateDialog.Checking
-        GiteeAppUpdater.markDailyCheckStarted(context)
+        SleepDownUpdater.markDailyCheckStarted(context)
         scope.launch {
-            updateDialog = GiteeAppUpdater.checkForUpdate(context, versionName).fold(
+            updateDialog = SleepDownUpdater.checkForUpdate(context, versionName).fold(
                 onSuccess = { result ->
-                    GiteeAppUpdater.recordCheckResult(context, result)
+                    SleepDownUpdater.recordCheckResult(context, result)
                     when (result) {
-                        is GiteeUpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
-                        is GiteeUpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
+                        is UpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
+                        is UpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
                     }
                 },
                 onFailure = { SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
@@ -8058,18 +8058,18 @@ fun SettingsRootScreen(
         }
     }
 
-    fun downloadAndInstall(release: GiteeReleaseInfo) {
+    fun downloadAndInstall(release: AppReleaseInfo) {
         if (release.apkUrl == null) {
             updateDialog = SettingsUpdateDialog.NoApk(release)
             return
         }
         updateDialog = SettingsUpdateDialog.Downloading(release)
         scope.launch {
-            GiteeAppUpdater.downloadApk(context, release).fold(
+            SleepDownUpdater.downloadApk(context, release).fold(
                 onSuccess = { apk ->
                     downloadedUpdate = apk
-                    if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
-                        runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+                    if (SleepDownUpdater.canRequestPackageInstalls(context)) {
+                        runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                             .onSuccess { updateDialog = null }
                             .onFailure { updateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
                     } else {
@@ -8133,9 +8133,9 @@ fun SettingsRootScreen(
                     SettingsNavigationRow(
                         "检查更新",
                         when (updateDialog) {
-                            SettingsUpdateDialog.Checking -> "正在检查 Gitee Release…"
+                            SettingsUpdateDialog.Checking -> "正在检查 GitHub Release…"
                             is SettingsUpdateDialog.Downloading -> "正在下载 APK 安装包…"
-                            else -> if (updateAvailable) "发现新版本，点击查看" else "从 Gitee 检查新版本"
+                            else -> if (updateAvailable) "发现新版本，点击查看" else "从 GitHub 检查新版本"
                         },
                         badgeText = if (updateAvailable) "有新版" else null,
                         onClick = ::checkForUpdate
@@ -8232,17 +8232,17 @@ fun SettingsRootScreen(
             updateDialog = null
         },
         onRequestInstallPermission = {
-            installPermissionLauncher.launch(GiteeAppUpdater.unknownSourcesSettingsIntent(context))
+            installPermissionLauncher.launch(SleepDownUpdater.unknownSourcesSettingsIntent(context))
         }
     )
 }
 
 private sealed interface SettingsUpdateDialog {
     data object Checking : SettingsUpdateDialog
-    data class Available(val release: GiteeReleaseInfo) : SettingsUpdateDialog
+    data class Available(val release: AppReleaseInfo) : SettingsUpdateDialog
     data class UpToDate(val latestTag: String) : SettingsUpdateDialog
-    data class Downloading(val release: GiteeReleaseInfo) : SettingsUpdateDialog
-    data class NoApk(val release: GiteeReleaseInfo) : SettingsUpdateDialog
+    data class Downloading(val release: AppReleaseInfo) : SettingsUpdateDialog
+    data class NoApk(val release: AppReleaseInfo) : SettingsUpdateDialog
     data class Error(val message: String) : SettingsUpdateDialog
     data object InstallPermissionRequired : SettingsUpdateDialog
 }
@@ -8254,8 +8254,8 @@ private fun SettingsUpdateDialogHost(
     config: ScheduleConfigEntity,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
-    onDownload: (GiteeReleaseInfo) -> Unit,
-    onOpenRelease: (GiteeReleaseInfo) -> Unit,
+    onDownload: (AppReleaseInfo) -> Unit,
+    onOpenRelease: (AppReleaseInfo) -> Unit,
     onOpenBackup: () -> Unit,
     onRequestInstallPermission: () -> Unit
 ) {
@@ -8263,7 +8263,7 @@ private fun SettingsUpdateDialogHost(
         null -> Unit
         SettingsUpdateDialog.Checking -> LiquidAlertDialog(
             title = "正在检查更新",
-            message = "正在读取 Gitee 上最新的 SleepDown-Schedule Release。",
+            message = "正在读取 GitHub 上最新的 Release。",
             actions = listOf(LiquidAlertAction("取消", LiquidAlertActionStyle.Secondary, onClick = onDismiss)),
             backdrop = backdrop,
             config = config,
@@ -8274,7 +8274,7 @@ private fun SettingsUpdateDialogHost(
             val notes = release.notes.trim().ifBlank { "该版本没有填写更新说明。" }
             LiquidAlertDialog(
                 title = "发现新版本 ${release.name}",
-                message = "$notes\n\n当前将从 Gitee 下载 APK，安装前仍会由系统向你确认。",
+                message = "$notes\n\n当前将从 GitHub 下载 APK，安装前仍会由系统向你确认。",
                 actions = listOf(
                     LiquidAlertAction("稍后", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
                     LiquidAlertAction("下载并安装", LiquidAlertActionStyle.Primary) { onDownload(release) }
@@ -8286,7 +8286,7 @@ private fun SettingsUpdateDialogHost(
         }
         is SettingsUpdateDialog.UpToDate -> LiquidAlertDialog(
             title = "已是最新版本",
-            message = "当前安装版本已不低于 Gitee 最新 Release（${dialog.latestTag}）。",
+            message = "当前安装版本已不低于 GitHub 最新 Release（${dialog.latestTag}）。",
             actions = listOf(LiquidAlertAction("知道了", LiquidAlertActionStyle.Primary, onClick = onDismiss)),
             backdrop = backdrop,
             config = config,
@@ -8294,7 +8294,7 @@ private fun SettingsUpdateDialogHost(
         )
         is SettingsUpdateDialog.Downloading -> LiquidAlertDialog(
             title = "正在下载 ${dialog.release.name}",
-            message = "正在从 Gitee 下载 APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
+            message = "正在从 GitHub 下载 APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
             actions = listOf(
                 LiquidAlertAction(
                     "后台下载",
@@ -8330,7 +8330,7 @@ private fun SettingsUpdateDialogHost(
         )
         SettingsUpdateDialog.InstallPermissionRequired -> LiquidAlertDialog(
             title = "允许安装更新",
-            message = "Android 需要你先允许 SleepDown 安装来自 Gitee 的更新。授权返回后会继续打开系统安装确认页面。",
+            message = "Android 需要你先允许 SleepDown 安装来自 GitHub 的更新。授权返回后会继续打开系统安装确认页面。",
             actions = listOf(
                 LiquidAlertAction("取消", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
                 LiquidAlertAction("去授权", LiquidAlertActionStyle.Primary, onClick = onRequestInstallPermission)
