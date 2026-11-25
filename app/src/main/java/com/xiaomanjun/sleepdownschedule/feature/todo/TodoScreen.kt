@@ -9,6 +9,8 @@ import com.xiaomanjun.sleepdownschedule.glass.ui.homeNoWallpaperBackgroundColor
 import com.xiaomanjun.sleepdownschedule.model.ScheduleConfigEntity
 import com.xiaomanjun.sleepdownschedule.model.TodoEntity
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,8 +57,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -207,16 +212,22 @@ fun TodoScreen(
             }
             if (completed.isNotEmpty()) {
                 item(key = "completed-header") {
-                    Text(
-                        text = if (showCompleted) "已完成 ${completed.size} 项（点按收起）"
-                        else "已完成 ${completed.size} 项",
-                        color = secondaryColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .padding(top = 14.dp, start = 4.dp, bottom = 2.dp)
                             .clickable { showCompleted = !showCompleted }
-                    )
+                    ) {
+                        Text(
+                            text = "已完成 ${completed.size} 项",
+                            color = secondaryColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        // 收起时箭头朝下、展开时朝上，一眼能看出这栏是折着的还是摊开的。
+                        CollapseChevron(expanded = showCompleted, color = secondaryColor)
+                    }
                 }
                 if (showCompleted) {
                     items(completed, key = { "done:${it.id}" }) { todo ->
@@ -466,6 +477,32 @@ private fun DateChip(
             color = if (selected) accent else secondaryColor,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+private fun CollapseChevron(expanded: Boolean, color: Color) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else 180f,
+        label = "todoCompletedChevron"
+    )
+    Canvas(modifier = Modifier.size(10.dp).rotate(rotation)) {
+        val stroke = 1.5.dp.toPx()
+        // 尖朝上：展开时是 ∧，收起时转成 ∨。
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.15f, size.height * 0.66f),
+            end = Offset(size.width * 0.5f, size.height * 0.34f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.5f, size.height * 0.34f),
+            end = Offset(size.width * 0.85f, size.height * 0.66f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
         )
     }
 }
