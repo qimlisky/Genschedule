@@ -29,6 +29,12 @@ internal const val MaximumWeekCardHeightScale = 1.45f
  */
 internal const val PhoneWeekCardCornerRadiusDp = 6f
 
+/**
+ * 顶栏与星期表头之间那段空白再收多少。原来的高度是按「‹ 第N周 ›」切换行留的，
+ * 那行删掉之后这段就空得过头，减掉这个量让表头往上靠、课表多露一截。
+ */
+private val WeekHeaderTopGapTrim = 14.dp
+
 /*
  * The expanded week rail renders one 15sp period number plus two 11sp time lines. Its
  * current-period badge adds 1dp above and below the number. When a short window cannot fit that
@@ -263,8 +269,10 @@ internal fun calculateHomeAdaptiveMetrics(
     val screenAdjustment = ((heightDp - 720) * 0.08f).dp
     val statusAdjustment = (safeTop - 24.dp) * 0.35f
     val fontScaleAdjustment = (0f - (fontScale - 1f).coerceAtLeast(0f) * 12f).dp
+    // 顶栏和星期表头之间那段空白（原本给已删掉的「‹ 第N周 ›」切换行留的），
+    // 现在只保留一点呼吸感，剩下的高度让给课表网格。
     val compactWeekTop = (baseWeekTop + screenAdjustment + statusAdjustment + fontScaleAdjustment)
-        .coerceIn(84.dp, 108.dp)
+        .coerceIn(84.dp, 108.dp) - WeekHeaderTopGapTrim
     val dayHeightAdjustment = ((heightDp - 800) * 0.025f).dp
     val compactDayTop = if (isLandscape) {
         (safeTop + 64.dp + dayHeightAdjustment + fontScaleAdjustment).coerceIn(76.dp, 96.dp)
