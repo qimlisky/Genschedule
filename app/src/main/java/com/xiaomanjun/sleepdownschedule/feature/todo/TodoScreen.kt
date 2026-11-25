@@ -114,6 +114,9 @@ fun TodoScreen(
     val today = LocalDate.now()
     var draft by remember { mutableStateOf("") }
     var dueDate by remember { mutableStateOf(today) }
+    // 这个日期是从滚轮里挑出来的（而不是点了今天/明天/后天），
+    // 这样「选择日期」那颗要一直显示挑到的具体日期，而不是挑完又变回提示语。
+    var dueDateFromPicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showCompleted by remember { mutableStateOf(false) }
     val pending = todos.filterNot { it.done }
@@ -129,6 +132,7 @@ fun TodoScreen(
             onAdd(text, dueDate)
             draft = ""
             dueDate = today
+            dueDateFromPicker = false
         }
     }
 
@@ -157,8 +161,12 @@ fun TodoScreen(
             onDraftChange = { draft = it },
             onSubmit = submit,
             dueDate = dueDate,
+            customDueDate = if (dueDateFromPicker) dueDate else null,
             today = today,
-            onDueDateChange = { dueDate = it },
+            onDueDateChange = {
+                dueDate = it
+                dueDateFromPicker = false
+            },
             onPickDate = { showDatePicker = true },
             cardColor = cardColor,
             titleColor = titleColor,
@@ -234,6 +242,7 @@ fun TodoScreen(
             onDismiss = { showDatePicker = false },
             onConfirm = { picked ->
                 dueDate = picked
+                dueDateFromPicker = true
                 showDatePicker = false
             }
         )
@@ -246,6 +255,7 @@ private fun TodoComposer(
     onDraftChange: (String) -> Unit,
     onSubmit: () -> Unit,
     dueDate: LocalDate,
+    customDueDate: LocalDate?,
     today: LocalDate,
     onDueDateChange: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
@@ -299,15 +309,20 @@ private fun TodoComposer(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val tomorrow = today.plusDays(1)
             val dayAfterTomorrow = today.plusDays(2)
-            DateChip("今天", dueDate == today, accent, secondaryColor, dark) { onDueDateChange(today) }
-            DateChip("明天", dueDate == tomorrow, accent, secondaryColor, dark) { onDueDateChange(tomorrow) }
-            DateChip("后天", dueDate == dayAfterTomorrow, accent, secondaryColor, dark) {
+            // 滚轮挑过日期时，具体日期那颗是唯一选中项，快捷项不再同时高亮。
+            val quickSelected = customDueDate == null
+            DateChip("今天", quickSelected && dueDate == today, accent, secondaryColor, dark) { onDueDateChange(today) }
+            DateChip("明天", quickSelected && dueDate == tomorrow, accent, secondaryColor, dark) { onDueDateChange(tomorrow) }
+            DateChip("后天", quickSelected && dueDate == dayAfterTomorrow, accent, secondaryColor, dark) {
                 onDueDateChange(dayAfterTomorrow)
             }
             val othersSelected = dueDate != today && dueDate != tomorrow && dueDate != dayAfterTomorrow
+            // 滚轮里挑过日期就一直显示那个具体日期，
+            // 只有从没挑过、或者又点回今天/明天/后天时才回到「选择日期」。
+            val customLabel = customDueDate?.format(MonthDay)
             DateChip(
-                label = if (othersSelected) dueDate.format(MonthDay) else "选择日期",
-                selected = othersSelected,
+                label = customLabel ?: "选择日期",
+                selected = customLabel != null || othersSelected,
                 accent = accent,
                 secondaryColor = secondaryColor,
                 dark = dark,
