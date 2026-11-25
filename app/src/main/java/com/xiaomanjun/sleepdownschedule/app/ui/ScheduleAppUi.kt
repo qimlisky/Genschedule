@@ -4239,6 +4239,12 @@ private fun HomeBackgroundZoomLayer(
 }
 
 internal val HomeTopOverlayHeight = 178.dp
+
+/**
+ * 顶部渐变模糊带相对覆盖区的比例。1f = 和 [HomeTopOverlayHeight] 等高，
+ * 调小这条带子就矮一截；周视图/无界周视图/日视图三种调用共用这一个值。
+ */
+private const val HomeTopGradientBandScale = 0.86f
 private val DetailTopBarHeight = SleepDownDesignTokens.SecondaryPage.CompactTopBarHeight
 private val DetailTopOverlayExtra = SleepDownDesignTokens.SecondaryPage.TopOverlayExtra
 private val DetailContentTopGap = SleepDownDesignTokens.SecondaryPage.ContentTopGap
@@ -4569,13 +4575,16 @@ fun HomeTopGradientBlur(
     modifier: Modifier = Modifier,
     height: Dp = HomeTopOverlayHeight
 ) {
+    // 顶部模糊带的实际高度只取覆盖区的一部分：给满高会像一层灰雾压到表头下面，
+    // 调这一个系数就能整体收放这条带子（周视图/无界/日视图三种高度共用）。
+    val bandHeight = height * HomeTopGradientBandScale
     val lightGlass = glassUsesLightStyle(config)
     val tintColor = if (lightGlass) HomeLightGlassGradientColor else ComposeColor(0xFF161616)
     Box(modifier = modifier) {
         ProgressiveBackdropBlur(
             backdrop = backdrop,
             tintColor = tintColor,
-            height = height,
+            height = bandHeight,
             blurRadius = 7.dp,
             // Pure blur: no white/dark tint base. A faint tint remains only as the API<33 fallback
             // brush (the runtime shader path is driven by tintIntensity = 0).
@@ -4609,7 +4618,8 @@ fun HomeTopGradientBlur(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(height)
+                    // 和模糊带同高，否则带子结束的地方会留下一条「没模糊但有压暗」的接缝。
+                    .height(bandHeight)
                     .drawBehind {
                         drawRect(
                             brush = Brush.verticalGradient(
