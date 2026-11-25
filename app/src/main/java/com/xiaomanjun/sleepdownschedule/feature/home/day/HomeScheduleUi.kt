@@ -514,12 +514,15 @@ fun HomeDateTitle(
             when {
                 beforeScheduleTerm -> "当前暂未开学"
                 afterScheduleTerm -> "学期已结束"
-                showReturnToCurrentWeekHint -> "点击此处回到本周"
+                // 翻到别的周时，把「第N周」也带上，避免只看到一句提示不知道现在在第几周。
+                showReturnToCurrentWeekHint -> "第${displayWeek}周（点击此处回到本周）"
                 else -> "第${displayWeek}周"
             },
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 16.sp,
-                lineHeight = 18.sp
+                // 提示态多了「（点击此处回到本周）」后半句，顶栏左侧宽度只有
+                // 屏宽减去右侧按钮区，按原字号会顶到边界，这里只给提示态收一档字号。
+                fontSize = if (showReturnToCurrentWeekHint) 13.sp else 16.sp,
+                lineHeight = if (showReturnToCurrentWeekHint) 15.sp else 18.sp
             ),
             fontWeight = FontWeight.Medium,
             color = color.copy(alpha = 0.68f),
