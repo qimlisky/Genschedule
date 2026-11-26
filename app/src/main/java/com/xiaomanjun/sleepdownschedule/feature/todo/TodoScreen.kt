@@ -85,6 +85,12 @@ import top.yukonga.miuix.kmp.basic.NumberPickerDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MonthDay: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日")
+private val WeekdayShortNames = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+/** 「11月29日 周六」：挑到具体日期时把当天的星期一起写出来，免得还要自己数。 */
+internal fun LocalDate.monthDayWithWeekday(): String =
+    "${format(MonthDay)} ${WeekdayShortNames[dayOfWeek.value - 1]}"
+
 private const val DeleteThresholdDp = 96f
 
 private enum class TodoGroup(val label: String) {
@@ -395,7 +401,7 @@ private fun TodoComposer(
             val othersSelected = dueDate != today && dueDate != tomorrow && dueDate != dayAfterTomorrow
             // 滚轮里挑过日期就一直显示那个具体日期，
             // 只有从没挑过、或者又点回今天/明天/后天时才回到「选择日期」。
-            val customLabel = customDueDate?.format(MonthDay)
+            val customLabel = customDueDate?.monthDayWithWeekday()
             DateChip(
                 label = customLabel ?: "选择日期",
                 selected = customLabel != null || othersSelected,
@@ -583,7 +589,7 @@ private fun TodoEditDialog(
             DateChip("后天", quickSelected && dueDate == dayAfterTomorrow, accent, secondaryColor, dark) {
                 onDueDateChange(dayAfterTomorrow)
             }
-            val customLabel = customDueDate?.format(MonthDay)
+            val customLabel = customDueDate?.monthDayWithWeekday()
             DateChip(
                 label = customLabel ?: "选择日期",
                 selected = customLabel != null,
