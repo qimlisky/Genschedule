@@ -1599,6 +1599,11 @@ private fun WeekdayHeaderLabels(
                     BlueStatusGlassPill(
                         backdrop = backdrop,
                         config = config,
+                        // 今天是贴着两行文字的窄胶囊：默认 4dp 采样模糊会把它糊成一团，
+                        // 底光也被吃掉。这里单独调小模糊、加深蓝色底、抬高轮廓光。
+                        materialBlur = 2.dp,
+                        materialSurfaceAlpha = 0.86f,
+                        accentIntensity = 1f,
                         modifier = Modifier
                             .widthIn(min = if (weekdays.size >= 6) 64.dp else 92.dp)
                             .heightIn(min = 34.dp)

@@ -1085,6 +1085,12 @@ fun BlueStatusGlassPill(
     backdrop: Backdrop?,
     config: ScheduleConfigEntity,
     modifier: Modifier = Modifier,
+    /** 采样模糊半径：小胶囊调小后边缘不再糊成一团。 */
+    materialBlur: Dp = 4.dp,
+    /** 蓝色底面色厚：越接近 1 越实、轮廓越清晰。 */
+    materialSurfaceAlpha: Float = 0.68f,
+    /** 底部竖向轮廓光的强度。 */
+    accentIntensity: Float = 0.86f,
     content: @Composable () -> Unit
 ) {
     val shape = Capsule()
@@ -1094,8 +1100,8 @@ fun BlueStatusGlassPill(
             config = config,
             shape = shape,
             tokens = GlassTokens.pill().copy(
-                blur = 4.dp,
-                surfaceAlpha = 0.68f,
+                blur = materialBlur,
+                surfaceAlpha = materialSurfaceAlpha,
                 highlightAlpha = 0.10f,
                 innerShadowAlpha = 0.10f
             ),
@@ -1108,7 +1114,7 @@ fun BlueStatusGlassPill(
             accentColor = StatusCapsuleBlue,
             shape = shape,
             lightGlass = glassUsesLightStyle(config),
-            intensity = 0.86f,
+            intensity = accentIntensity,
             expanded = true,
             modifier = Modifier.matchParentSize()
         )
