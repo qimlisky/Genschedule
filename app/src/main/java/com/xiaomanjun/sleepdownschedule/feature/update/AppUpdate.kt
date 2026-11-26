@@ -86,8 +86,6 @@ sealed interface UpdateDownloadState {
 }
 
 object SleepDownUpdater {
-    /** 这个 App 自己的项目地址，界面需要展示来源时统一用这个。 */
-    val repositoryUrl: String = UpdateRepositoryUrl
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val _updateAvailable = MutableStateFlow(false)
     val updateAvailable: StateFlow<Boolean> = _updateAvailable.asStateFlow()
