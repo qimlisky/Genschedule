@@ -1601,8 +1601,9 @@ private fun WeekdayHeaderLabels(
                         config = config,
                         // 今天是贴着两行文字的窄胶囊：默认 4dp 采样模糊会把它糊成一团，
                         // 半透明蓝底又会被背景冲淡。这里改成不透明纯蓝底 + 更小的模糊 + 轮廓光拉满。
+                        // 实心纯蓝底上再加满强度轮廓光会显出「底部变浅」，这里只留一点过渡。
                         materialBlur = 2.dp,
-                        accentIntensity = 1f,
+                        accentIntensity = 0.35f,
                         pureFill = true,
                         modifier = Modifier
                             .widthIn(min = if (weekdays.size >= 6) 64.dp else 92.dp)
