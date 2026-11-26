@@ -600,19 +600,20 @@ internal object MiuixTodayWidgetRenderer {
         val now = LocalTime.now(zone)
         // 22 点后按第二天的课表来，和原来一致。
         val tomorrowMode = now >= LocalTime.of(22, 0)
-        val targetDate = if (tomorrowMode) today.plusDays(1) else today
-        val currentWeek = scheduleWeekForDateOrNull(state.config, targetDate)
-        val termStatus = scheduleTermStatusLabel(state.config, targetDate)
-        val todayCourses = if (tomorrowMode) {
-            emptyList()
-        } else {
-            coursesForDate(state, today)
-                .filter { courseEndTime(it, state.periods)?.isAfter(now) != false }
+        val todayAllCourses = if (tomorrowMode) emptyList() else coursesForDate(state, today)
+        // 今天还剩没上完的课；读不到结束时间的课按“还在上”处理，和原来一致。
+        val todayCourses = todayAllCourses.filter {
+            courseEndTime(it, state.periods)?.isAfter(now) != false
         }
         val tomorrowCourses = coursesForDate(state, today.plusDays(1))
-        val allCourses = if (tomorrowMode) tomorrowCourses else todayCourses
+        // 今天的课全上完了 → 明日课程直接顶上来，标题里的「今日/周x」和日期一起换成明天。
+        val showTomorrow = !tomorrowMode && todayCourses.isEmpty() && tomorrowCourses.isNotEmpty()
+        val targetDate = if (tomorrowMode || showTomorrow) today.plusDays(1) else today
+        val currentWeek = scheduleWeekForDateOrNull(state.config, targetDate)
+        val termStatus = scheduleTermStatusLabel(state.config, targetDate)
+        val allCourses = if (tomorrowMode || showTomorrow) tomorrowCourses else todayCourses
         // 4×2 是一张按优先级排的统一列表：今日剩余课程 → 待办 → 明日课程。
-        // 明日课程只在今天完全没有课时才补进来，今天还有课就不拿明天的课占位置。
+        // 今日剩余课程为空（今天没课，或者今天的课都上完了）才补进明日课程，不让明天的课抢占今天的位置。
         val entries: List<TodayWidgetEntry> = if (variant == TodayWidgetVariant.LARGE) {
             buildList<TodayWidgetEntry> {
                 addAll(todayCourses.map { TodayWidgetEntry.Course(it, isTomorrow = false) })

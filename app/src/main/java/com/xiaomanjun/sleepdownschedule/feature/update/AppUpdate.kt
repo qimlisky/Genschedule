@@ -52,6 +52,11 @@ private const val UpdatePreferences = "app_update_state"
 private const val LastCheckDateKey = "last_check_date"
 private const val LatestTagKey = "latest_tag"
 private const val IncludeBetaKey = "include_beta"
+private const val MirrorEnabledKey = "mirror_download_enabled"
+private const val MirrorBaseKey = "mirror_download_base"
+
+/** 默认镜像：gh-proxy 的 v6 节点，用法是「前缀 + 原始 GitHub 链接」。 */
+const val DefaultUpdateMirrorBase = "https://v6.gh-proxy.org/"
 
 data class AppReleaseInfo(
     val name: String,
@@ -101,6 +106,40 @@ object SleepDownUpdater {
             remove(LatestTagKey)
         }
         _updateAvailable.value = false
+    }
+
+    /** 是否走镜像下载：只影响 APK 下载，检查更新仍然直连 GitHub API。 */
+    fun isMirrorEnabled(context: Context): Boolean =
+        preferences(context).getBoolean(MirrorEnabledKey, false)
+
+    fun setMirrorEnabled(context: Context, enabled: Boolean) {
+        preferences(context).edit { putBoolean(MirrorEnabledKey, enabled) }
+    }
+
+    /** 当前镜像前缀；没设置过就是 [DefaultUpdateMirrorBase]。 */
+    fun mirrorBase(context: Context): String =
+        preferences(context).getString(MirrorBaseKey, null)?.trim().orEmpty()
+            .ifBlank { DefaultUpdateMirrorBase }
+
+    /** 传空串等于恢复默认前缀。 */
+    fun setMirrorBase(context: Context, base: String) {
+        val trimmed = base.trim()
+        preferences(context).edit {
+            if (trimmed.isBlank()) remove(MirrorBaseKey) else putString(MirrorBaseKey, trimmed)
+        }
+    }
+
+    /**
+     * 镜像地址是前缀：直接拼在原链接前面（gh-proxy 的规矩）。
+     * 只处理 GitHub 的下载直链，已经套过镜像的链接不重复嵌。
+     */
+    internal fun mirroredDownloadUrl(context: Context, originalUrl: String): String {
+        if (!isMirrorEnabled(context)) return originalUrl
+        val base = mirrorBase(context).trimEnd('/')
+        if (base.isBlank()) return originalUrl
+        if (!originalUrl.startsWith("https://github.com", ignoreCase = true)) return originalUrl
+        if (originalUrl.startsWith(base, ignoreCase = true)) return originalUrl
+        return "$base/$originalUrl"
     }
 
     fun restoreCachedStatus(context: Context, currentVersionName: String) {
@@ -164,7 +203,7 @@ object SleepDownUpdater {
         }
         val downloadUrl = release.apkUrl
             ?: return Result.failure(IllegalStateException("这个 Release 没有附带 APK 安装包"))
-        startDownloadService(context, release, downloadUrl)
+        startDownloadService(context, release, mirroredDownloadUrl(context, downloadUrl))
         return when (val terminal = downloadState.first { state ->
             when (state) {
                 is UpdateDownloadState.Completed -> state.releaseTag == release.tagName

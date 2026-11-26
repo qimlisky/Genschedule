@@ -125,6 +125,17 @@ val LocalCourseCardColorAssignments = compositionLocalOf<Map<String, Long>> { em
 fun homeNoWallpaperBackgroundColor(dark: Boolean): Color =
     if (dark) Color(0xFF1B1B1F) else Color(0xFFD4DDEB)
 
+/** 用户自定义的无壁纸底色；null 表示仍用内置默认色（浅色/深色各一套）。 */
+val LocalCustomNoWallpaperBackground = compositionLocalOf<Color?> { null }
+
+/**
+ * 无壁纸时页面实际使用的底色：用户设置过就用他挑的颜色，否则回到默认。
+ * 首页、待办页和状态栏那条窗口底色都走这里，避免三处各算一套。
+ */
+@Composable
+fun noWallpaperPageBackgroundColor(dark: Boolean): Color =
+    LocalCustomNoWallpaperBackground.current ?: homeNoWallpaperBackgroundColor(dark)
+
 /**
  * 窗口兜底底色（历史值）：只出现在内容区画不到的那一条（状态栏下、导航手势条处）。
  * 页面会自己把真正常用的底色推给窗口，这个值别跟着 [homeNoWallpaperBackgroundColor] 一起调。
@@ -1085,17 +1096,35 @@ fun BlueStatusGlassPill(
     backdrop: Backdrop?,
     config: ScheduleConfigEntity,
     modifier: Modifier = Modifier,
+    /** 采样模糊半径：小胶囊调小后边缘不再糊成一团。 */
+    materialBlur: Dp = 4.dp,
+    /** 蓝色底面色厚：越接近 1 越实、轮廓越清晰。 */
+    materialSurfaceAlpha: Float = 0.68f,
+    /** 底部竖向轮廓光的强度。 */
+    accentIntensity: Float = 0.86f,
+    /**
+     * 纯净底色：先铺一层不透明的品牌蓝，玻璃只负责高光/轮廓光，不再让背景采样把蓝色冲淡。
+     */
+    pureFill: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val shape = Capsule()
     Box(modifier = modifier) {
+        if (pureFill) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(StatusCapsuleBlue, shape)
+            )
+        }
         GlassSurface(
-            backdrop = backdrop,
+            // 纯净底色时关掉背景采样：玻璃会把模糊壁纸画在胶囊里，把纯蓝冲成灰白。
+            backdrop = if (pureFill) null else backdrop,
             config = config,
             shape = shape,
             tokens = GlassTokens.pill().copy(
-                blur = 4.dp,
-                surfaceAlpha = 0.68f,
+                blur = materialBlur,
+                surfaceAlpha = materialSurfaceAlpha,
                 highlightAlpha = 0.10f,
                 innerShadowAlpha = 0.10f
             ),
@@ -1108,7 +1137,7 @@ fun BlueStatusGlassPill(
             accentColor = StatusCapsuleBlue,
             shape = shape,
             lightGlass = glassUsesLightStyle(config),
-            intensity = 0.86f,
+            intensity = accentIntensity,
             expanded = true,
             modifier = Modifier.matchParentSize()
         )

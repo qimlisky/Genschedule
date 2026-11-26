@@ -67,6 +67,9 @@ interface TodoDao {
     @Query("UPDATE todos SET done = :done, completedAt = :completedAt WHERE id = :id")
     suspend fun updateDone(id: Long, done: Boolean, completedAt: Long?)
 
+    @Query("UPDATE todos SET title = :title, dueDate = :dueDate WHERE id = :id")
+    suspend fun updateTodo(id: Long, title: String, dueDate: String)
+
     @Query("DELETE FROM todos WHERE id = :id")
     suspend fun deleteTodo(id: Long)
 }

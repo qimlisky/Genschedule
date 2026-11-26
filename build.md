@@ -14,7 +14,7 @@ git log --oneline -1
 ```
 得到类似输出
 `c36fab7 (grafted, HEAD, tag: v0.9.3) build: bump version to 0.9.3`
-### 2. 安装补丁
+### 2. 安装补丁（这步我上传修改了MIUIX的代码，不用操作）
 ```
 git apply ..\patches\miuix-0.9.3-sleepdown.patch
 git apply  ..\patches\miuix-cascading-popup-surface.patch
@@ -32,13 +32,13 @@ distributionUrl=https\://mirrors.cloud.tencent.com/gradle/gradle-9.6.1-bin.zip
 写到`/gradle.properties`路径自行匹配，java路径自行选择（java21貌似可以）
 ```
 #/gradle.properties
-sleepdown.miuixSourcePath=D:/GenSchedule/miuix
+sleepdown.miuixSourcePath=你的miuix项目文件夹的绝对路径
 #org.gradle.java.home=C:/to/your/java/path  #可选
 ```
 给 `miuix`文件夹里面也建一个 `local.properties`文件，写上内容  
 sdk一般在用户文件夹里面。懒可以先构建"app"一遍,在GenSchedule下面找`local.properties`,把这个文件拖入`miuix`文件夹。
 ```
-#/GenSchedule/miuix/local.properties
+#/GenSchedule/miuix/local.properties（sdk.dir根据自己的sdk位置修改）
 sdk.dir=C:/Users/username/AppData/Local/Android/Sdk
 ```
 

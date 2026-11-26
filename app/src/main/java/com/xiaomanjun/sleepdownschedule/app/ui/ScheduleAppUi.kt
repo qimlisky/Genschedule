@@ -441,6 +441,12 @@ internal fun HomeStartMode.toHomeMode(): HomeMode = when (this) {
 enum class SettingsSection { Schedule, Notifications }
 enum class SettingsPage { Root, General, LiquidGlass, Widgets, AiImport, DayAgent, Schedule, Notifications, ScheduleManager, BackupRestore, BackupPreview, About, Changelog, Donate, PrivacyPolicy }
 
+/**
+ * 捐赠功能暂不考虑：先关掉设置里的入口（页面、赞赏码和致谢名单的代码与路由都保留着，
+ * 包括 SettingsPage.Donate / "DONATE" 这个 wire id，恢复时把这个值改回 true 即可）。
+ */
+private const val DonateEntryEnabled = false
+
 /** Matches the navigation motion used by the bundled Miuix system-style navigator. */
 private class MiuixSettingsNavigationEasing(
     response: Float = 0.8f,
@@ -927,6 +933,22 @@ fun CourseScheduleAppUi(
     val periodDividerBoundary = remember(screen, context, state.config.id) {
         PeriodDividerPreferences.boundary(context, state.config.id)
     }
+    // 无壁纸底色同样只存 SharedPreferences：null 表示没设置过，继续用内置默认色。
+    var customNoWallpaperBackground by remember(context) {
+        mutableStateOf(
+            NoWallpaperBackgroundPreferences.color(context)
+                .takeIf { it != NoWallpaperBackgroundPreferences.Unset }
+        )
+    }
+    fun updateNoWallpaperBackground(color: Long?) {
+        val next = color?.takeIf { it != 0L }
+        if (next == null) {
+            NoWallpaperBackgroundPreferences.clear(context)
+        } else {
+            NoWallpaperBackgroundPreferences.setColor(context, next)
+        }
+        customNoWallpaperBackground = next
+    }
     val remoteExperience by SleepDownRemoteConfig.experience.collectAsStateWithLifecycle()
     val remoteConfigState by SleepDownRemoteConfig.state.collectAsStateWithLifecycle()
     fun requestSettingsExit(action: () -> Unit) {
@@ -1143,7 +1165,8 @@ fun CourseScheduleAppUi(
     // 状态栏那一条露的是窗口底色（内容区画不到那里），所以它得跟着当前页面走：
     // 课程/待办用课表底色，设置页用设置页底色，否则会出现一条比页面更蓝的带子。
     val windowSurfaceColor = when (screen) {
-        Screen.Home, Screen.Todo -> homeNoWallpaperBackgroundColor(appDarkTheme)
+        Screen.Home, Screen.Todo -> customNoWallpaperBackground?.let { ComposeColor(it.toInt()) }
+            ?: homeNoWallpaperBackgroundColor(appDarkTheme)
         Screen.Config -> settingsPageBackground(state.config)
         else -> appThemeWindowBackgroundColor(appDarkTheme)
     }
@@ -2237,7 +2260,8 @@ fun CourseScheduleAppUi(
         LocalGlassSceneState provides glassSceneState,
         LocalCourseGlassRestoreRegistry provides courseGlassRestoreRegistry,
         LocalCourseGlassMaterialRevealProgress provides courseGlassMaterialRevealProgressProvider,
-        LocalCenteredDialogSceneBackdrop provides centeredDialogSceneBackdrop
+        LocalCenteredDialogSceneBackdrop provides centeredDialogSceneBackdrop,
+        LocalCustomNoWallpaperBackground provides customNoWallpaperBackground?.let { ComposeColor(it.toInt()) }
     ) {
     // Home now owns an explicit Miuix root scaffold, matching the already-fixed secondary-page
     // topology. Its complete business stack is the underlay; Miuix renders every second-level
@@ -2884,6 +2908,7 @@ fun CourseScheduleAppUi(
                                     backdrop = centeredDialogSceneBackdrop,
                                     onAdd = { title, dueDate -> viewModel.addTodo(title, dueDate) },
                                     onToggleDone = { todo, done -> viewModel.setTodoDone(todo, done) },
+                                    onEdit = { todo, title, dueDate -> viewModel.updateTodo(todo, title, dueDate) },
                                     onDelete = { todo -> viewModel.deleteTodo(todo) }
                                 )
                             }
@@ -3464,7 +3489,9 @@ fun CourseScheduleAppUi(
                         eventKey = key,
                         active = active
                     )
-                }
+                },
+                noWallpaperBackground = customNoWallpaperBackground,
+                onNoWallpaperBackgroundChange = ::updateNoWallpaperBackground
             )
         }
     )
@@ -6223,7 +6250,9 @@ fun PersonalizePanel(
     onPreviewConfig: (String, ScheduleConfigEntity) -> Unit,
     previewSliderKey: String?,
     previewProgress: Float,
-    onSliderPreviewActiveChange: (String, Boolean) -> Unit
+    onSliderPreviewActiveChange: (String, Boolean) -> Unit,
+    noWallpaperBackground: Long? = null,
+    onNoWallpaperBackgroundChange: (Long?) -> Unit = {}
 ) {
     val rowReveal = remember { Animatable(0f) }
     val rowDensity = LocalDensity.current
@@ -6242,6 +6271,7 @@ fun PersonalizePanel(
     }
     val inheritedCoursePalette = LocalCourseCardPalette.current
     var showCourseColorDialog by remember { mutableStateOf(false) }
+    var showNoWallpaperBackgroundDialog by remember { mutableStateOf(false) }
     var courseColorDialogMode by remember { mutableStateOf(CourseCardColorMode.SOLID) }
     var courseColorDialogStage by remember { mutableStateOf(CourseColorDialogStage.Picker) }
     var courseColorEditorColors by remember { mutableStateOf(listOf(0xFFD6E9FFL)) }
@@ -6371,6 +6401,34 @@ fun PersonalizePanel(
                             )
                         }
                     }
+                }
+                Row(
+                    modifier = Modifier.rowEntrance(1)
+                        .fillMaxWidth()
+                        .personalizePreviewVisibility(previewSliderKey, previewProgress),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(20.dp)
+                                .clip(Capsule())
+                                .background(
+                                    noWallpaperBackground?.let { ComposeColor(it.toInt()) }
+                                        ?: homeNoWallpaperBackgroundColor(appUsesDarkTheme(state.config))
+                                )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("无壁纸底色", style = MaterialTheme.typography.labelLarge)
+                    }
+                    LiquidMenuButton(
+                        backdrop,
+                        "选择颜色",
+                        onClick = { showNoWallpaperBackgroundDialog = true },
+                        textColorOverride = ComposeColor.White,
+                        surfaceColorOverride = ComposeColor(0xFF0A84FF).copy(alpha = 0.72f)
+                    )
                 }
                 WallpaperBlurControl(
                     modifier = Modifier.rowEntrance(1),
@@ -6856,11 +6914,108 @@ fun PersonalizePanel(
         onColorChange = ::updateCourseColorEditor,
         onConfirm = ::commitCourseColorEditor
     )
+    NoWallpaperBackgroundDialog(
+        show = showNoWallpaperBackgroundDialog,
+        selected = noWallpaperBackground,
+        backdrop = backdrop,
+        config = state.config,
+        onDismiss = { showNoWallpaperBackgroundDialog = false },
+        onSelect = onNoWallpaperBackgroundChange
+    )
 }
 
 @Composable
 private fun personalizePanelForegroundColor(config: ScheduleConfigEntity): ComposeColor {
     return homeForegroundColor(config)
+}
+
+/**
+ * 无壁纸底色的可选色：都是能和课程卡区分开的近中性色，浅色/深色各给几档。
+ * 注意这是「一个颜色两套主题共用」，所以列表里两种明度都列出来。
+ */
+private val NoWallpaperBackgroundPalette = listOf(
+    0xFFD4DDEBL, // 内置默认（浅）
+    0xFFF1F2F4L,
+    0xFFE8ECF2L,
+    0xFFEDE8E0L,
+    0xFFE5EFE8L,
+    0xFFF2E8EAL,
+    0xFFE7E9F4L,
+    0xFFDDEDEFL,
+    0xFF1B1B1FL, // 内置默认（深）
+    0xFF121318L,
+    0xFF181A12L,
+    0xFF1D151AL,
+    0xFF121A22L,
+    0xFF231D18L
+)
+
+@Composable
+private fun NoWallpaperBackgroundDialog(
+    show: Boolean,
+    selected: Long?,
+    backdrop: Backdrop?,
+    config: ScheduleConfigEntity,
+    onDismiss: () -> Unit,
+    onSelect: (Long?) -> Unit
+) {
+    val foreground = appPanelForegroundColor(config)
+    SleepDownPickerDialog(
+        show = show,
+        title = "无壁纸底色",
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        config = config,
+        contentSpacing = 12.dp,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+        blurRadius = 10.dp
+    ) {
+        Text(
+            "只在没有壁纸时生效：首页、周视图和待办页共用这一层底色，深色模式和浅色模式都用你挑的这个颜色。",
+            style = MaterialTheme.typography.labelSmall,
+            color = foreground.copy(alpha = 0.72f)
+        )
+        NoWallpaperBackgroundPalette.chunked(5).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                row.forEach { color ->
+                    Surface(
+                        modifier = Modifier.size(38.dp),
+                        shape = Capsule(),
+                        color = ComposeColor(color.toInt()),
+                        border = BorderStroke(
+                            if (color == selected) 3.dp else 1.dp,
+                            if (color == selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                foreground.copy(alpha = 0.28f)
+                            }
+                        ),
+                        onClick = {
+                            onSelect(color)
+                            onDismiss()
+                        }
+                    ) {}
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            LiquidMenuButton(
+                backdrop = backdrop,
+                label = "恢复默认",
+                onClick = {
+                    onSelect(null)
+                    onDismiss()
+                }
+            )
+        }
+    }
 }
 
 @Composable
@@ -8055,6 +8210,10 @@ fun SettingsRootScreen(
     }
     var updateDialog by remember { mutableStateOf<SettingsUpdateDialog?>(null) }
     var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
+    // 镜像下载：纯下载通道偏好，存在 SharedPreferences。
+    var mirrorEnabled by remember(context) { mutableStateOf(SleepDownUpdater.isMirrorEnabled(context)) }
+    var mirrorBaseInput by remember(context) { mutableStateOf(SleepDownUpdater.mirrorBase(context)) }
+    var showMirrorDialog by remember { mutableStateOf(false) }
     val installPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -8165,6 +8324,12 @@ fun SettingsRootScreen(
                         badgeText = if (updateAvailable) "有新版" else null,
                         onClick = ::checkForUpdate
                     )
+                    SettingsDivider()
+                    SettingsNavigationRow(
+                        "镜像下载",
+                        if (mirrorEnabled) "已开启 · $mirrorBaseInput" else "关闭 · 直连 GitHub",
+                        onClick = { showMirrorDialog = true }
+                    )
                 }
             }
         }
@@ -8229,13 +8394,16 @@ fun SettingsRootScreen(
                         selected = selectedPage == SettingsPage.BackupRestore,
                         onClick = { onPageChange(SettingsPage.BackupRestore) }
                     )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "捐赠支持",
-                        "如果它帮到了你，可以请作者喝杯奶茶",
-                        selected = selectedPage == SettingsPage.Donate,
-                        onClick = { onPageChange(SettingsPage.Donate) }
-                    )
+                    // 捐赠暂不考虑：入口先不显示，页面本身保留。
+                    if (DonateEntryEnabled) {
+                        SettingsDivider()
+                        SettingsNavigationRow(
+                            "捐赠支持",
+                            "如果它帮到了你，可以请作者喝杯奶茶",
+                            selected = selectedPage == SettingsPage.Donate,
+                            onClick = { onPageChange(SettingsPage.Donate) }
+                        )
+                    }
                 }
             }
         }
@@ -8260,6 +8428,23 @@ fun SettingsRootScreen(
             installPermissionLauncher.launch(SleepDownUpdater.unknownSourcesSettingsIntent(context))
         }
     )
+    MirrorDownloadDialog(
+        show = showMirrorDialog,
+        enabled = mirrorEnabled,
+        baseInput = mirrorBaseInput,
+        backdrop = backdrop,
+        config = state.config,
+        onEnabledChange = { mirrorEnabled = it },
+        onBaseChange = { mirrorBaseInput = it },
+        onResetBase = { mirrorBaseInput = DefaultUpdateMirrorBase },
+        onSave = {
+            SleepDownUpdater.setMirrorEnabled(context, mirrorEnabled)
+            SleepDownUpdater.setMirrorBase(context, mirrorBaseInput)
+            mirrorBaseInput = SleepDownUpdater.mirrorBase(context)
+            showMirrorDialog = false
+        },
+        onDismiss = { showMirrorDialog = false }
+    )
 }
 
 private sealed interface SettingsUpdateDialog {
@@ -8270,6 +8455,143 @@ private sealed interface SettingsUpdateDialog {
     data class NoApk(val release: AppReleaseInfo) : SettingsUpdateDialog
     data class Error(val message: String) : SettingsUpdateDialog
     data object InstallPermissionRequired : SettingsUpdateDialog
+}
+
+/** 下载进度：总大小未知时给一条不会停的进度条，别让用户以为卡死。 */
+@Composable
+private fun UpdateDownloadProgressBar(
+    percent: Int?,
+    downloadedBytes: Long,
+    totalBytes: Long
+) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val fill = MaterialTheme.colorScheme.primary
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedRectangle(3.dp))
+                .background(track)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(
+                        if (percent == null) 0.28f else (percent / 100f).coerceIn(0f, 1f)
+                    )
+                    .fillMaxHeight()
+                    .background(fill)
+            )
+        }
+        Text(
+            text = when {
+                percent == null && downloadedBytes > 0L ->
+                    "已下载 ${formatUpdateSize(downloadedBytes)}"
+                percent == null -> "正在连接下载源…"
+                totalBytes > 0L ->
+                    "$percent% · ${formatUpdateSize(downloadedBytes)} / ${formatUpdateSize(totalBytes)}"
+                else -> "$percent%"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun formatUpdateSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    return if (kb < 1024.0) {
+        String.format(Locale.getDefault(), "%.1f KB", kb)
+    } else {
+        String.format(Locale.getDefault(), "%.1f MB", kb / 1024.0)
+    }
+}
+
+/** 镜像下载设置：开关 + 可自定义的镜像前缀（默认 v6.gh-proxy.org）。 */
+@Composable
+private fun MirrorDownloadDialog(
+    show: Boolean,
+    enabled: Boolean,
+    baseInput: String,
+    backdrop: Backdrop?,
+    config: ScheduleConfigEntity,
+    onEnabledChange: (Boolean) -> Unit,
+    onBaseChange: (String) -> Unit,
+    onResetBase: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val foreground = appPanelForegroundColor(config)
+    SleepDownPickerDialog(
+        show = show,
+        title = "镜像下载",
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        config = config,
+        contentSpacing = 12.dp,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+        blurRadius = 10.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("使用镜像下载", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "只影响 APK 下载，检查更新仍然直连 GitHub。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = foreground.copy(alpha = 0.70f)
+                )
+            }
+            LiquidControlToggle(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                backdrop = backdrop
+            )
+        }
+        Text(
+            "镜像地址（前缀）",
+            style = MaterialTheme.typography.labelSmall,
+            color = foreground.copy(alpha = 0.70f)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedRectangle(12.dp))
+                .background(foreground.copy(alpha = 0.08f))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            BasicTextField(
+                value = baseInput,
+                onValueChange = onBaseChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = foreground),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Text(
+            "会拼在原链接前面，例如 ${DefaultUpdateMirrorBase}https://github.com/…",
+            style = MaterialTheme.typography.labelSmall,
+            color = foreground.copy(alpha = 0.60f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+        ) {
+            LiquidMenuButton(backdrop = backdrop, label = "恢复默认", onClick = onResetBase)
+            LiquidMenuButton(
+                backdrop = backdrop,
+                label = "保存",
+                onClick = onSave,
+                textColorOverride = ComposeColor.White,
+                surfaceColorOverride = ComposeColor(0xFF0A84FF).copy(alpha = 0.72f)
+            )
+        }
+    }
 }
 
 @Composable
@@ -8284,6 +8606,8 @@ private fun SettingsUpdateDialogHost(
     onOpenBackup: () -> Unit,
     onRequestInstallPermission: () -> Unit
 ) {
+    val context = LocalContext.current
+    val downloadingMirror = if (SleepDownUpdater.isMirrorEnabled(context)) "通过镜像下载" else "从 GitHub 下载"
     when (dialog) {
         null -> Unit
         SettingsUpdateDialog.Checking -> LiquidAlertDialog(
@@ -8299,7 +8623,7 @@ private fun SettingsUpdateDialogHost(
             val notes = release.notes.trim().ifBlank { "该版本没有填写更新说明。" }
             LiquidAlertDialog(
                 title = "发现新版本 ${release.name}",
-                message = "$notes\n\n当前将从 GitHub 下载 APK，安装前仍会由系统向你确认。",
+                message = "$notes\n\n当前将$downloadingMirror APK，安装前仍会由系统向你确认。",
                 actions = listOf(
                     LiquidAlertAction("稍后", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
                     LiquidAlertAction("下载并安装", LiquidAlertActionStyle.Primary) { onDownload(release) }
@@ -8317,20 +8641,31 @@ private fun SettingsUpdateDialogHost(
             config = config,
             onDismissRequest = onDismiss
         )
-        is SettingsUpdateDialog.Downloading -> LiquidAlertDialog(
-            title = "正在下载 ${dialog.release.name}",
-            message = "正在从 GitHub 下载 APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
-            actions = listOf(
-                LiquidAlertAction(
-                    "后台下载",
-                    LiquidAlertActionStyle.Secondary,
-                    onClick = onDismiss
-                )
-            ),
-            backdrop = backdrop,
-            config = config,
-            onDismissRequest = onDismiss
-        )
+        is SettingsUpdateDialog.Downloading -> {
+            val downloadState by SleepDownUpdater.downloadState.collectAsStateWithLifecycle()
+            val downloading = downloadState as? UpdateDownloadState.Downloading
+            LiquidAlertDialog(
+                title = "正在下载 ${dialog.release.name}",
+                message = "正在$downloadingMirror APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
+                messageContent = {
+                    UpdateDownloadProgressBar(
+                        percent = downloading?.progressPercent,
+                        downloadedBytes = downloading?.downloadedBytes ?: 0L,
+                        totalBytes = downloading?.totalBytes ?: -1L
+                    )
+                },
+                actions = listOf(
+                    LiquidAlertAction(
+                        "后台下载",
+                        LiquidAlertActionStyle.Secondary,
+                        onClick = onDismiss
+                    )
+                ),
+                backdrop = backdrop,
+                config = config,
+                onDismissRequest = onDismiss
+            )
+        }
         is SettingsUpdateDialog.NoApk -> LiquidAlertDialog(
             title = "Release 中没有 APK",
             message = "已找到 ${dialog.release.name}，但该 Release 没有附带 APK 安装包。可以查看发行版，或使用备用下载页。",
