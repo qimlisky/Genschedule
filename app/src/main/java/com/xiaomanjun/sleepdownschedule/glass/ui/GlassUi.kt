@@ -1091,10 +1091,21 @@ fun BlueStatusGlassPill(
     materialSurfaceAlpha: Float = 0.68f,
     /** 底部竖向轮廓光的强度。 */
     accentIntensity: Float = 0.86f,
+    /**
+     * 纯净底色：先铺一层不透明的品牌蓝，玻璃只负责高光/轮廓光，不再让背景采样把蓝色冲淡。
+     */
+    pureFill: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val shape = Capsule()
     Box(modifier = modifier) {
+        if (pureFill) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(StatusCapsuleBlue, shape)
+            )
+        }
         GlassSurface(
             backdrop = backdrop,
             config = config,
