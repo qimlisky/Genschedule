@@ -441,6 +441,12 @@ internal fun HomeStartMode.toHomeMode(): HomeMode = when (this) {
 enum class SettingsSection { Schedule, Notifications }
 enum class SettingsPage { Root, General, LiquidGlass, Widgets, AiImport, DayAgent, Schedule, Notifications, ScheduleManager, BackupRestore, BackupPreview, About, Changelog, Donate, PrivacyPolicy }
 
+/**
+ * 捐赠功能暂不考虑：先关掉设置里的入口（页面、赞赏码和致谢名单的代码与路由都保留着，
+ * 包括 SettingsPage.Donate / "DONATE" 这个 wire id，恢复时把这个值改回 true 即可）。
+ */
+private const val DonateEntryEnabled = false
+
 /** Matches the navigation motion used by the bundled Miuix system-style navigator. */
 private class MiuixSettingsNavigationEasing(
     response: Float = 0.8f,
@@ -8230,13 +8236,16 @@ fun SettingsRootScreen(
                         selected = selectedPage == SettingsPage.BackupRestore,
                         onClick = { onPageChange(SettingsPage.BackupRestore) }
                     )
-                    SettingsDivider()
-                    SettingsNavigationRow(
-                        "捐赠支持",
-                        "如果它帮到了你，可以请作者喝杯奶茶",
-                        selected = selectedPage == SettingsPage.Donate,
-                        onClick = { onPageChange(SettingsPage.Donate) }
-                    )
+                    // 捐赠暂不考虑：入口先不显示，页面本身保留。
+                    if (DonateEntryEnabled) {
+                        SettingsDivider()
+                        SettingsNavigationRow(
+                            "捐赠支持",
+                            "如果它帮到了你，可以请作者喝杯奶茶",
+                            selected = selectedPage == SettingsPage.Donate,
+                            onClick = { onPageChange(SettingsPage.Donate) }
+                        )
+                    }
                 }
             }
         }
