@@ -8210,6 +8210,10 @@ fun SettingsRootScreen(
     }
     var updateDialog by remember { mutableStateOf<SettingsUpdateDialog?>(null) }
     var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
+    // 镜像下载：纯下载通道偏好，存在 SharedPreferences。
+    var mirrorEnabled by remember(context) { mutableStateOf(SleepDownUpdater.isMirrorEnabled(context)) }
+    var mirrorBaseInput by remember(context) { mutableStateOf(SleepDownUpdater.mirrorBase(context)) }
+    var showMirrorDialog by remember { mutableStateOf(false) }
     val installPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -8320,6 +8324,12 @@ fun SettingsRootScreen(
                         badgeText = if (updateAvailable) "有新版" else null,
                         onClick = ::checkForUpdate
                     )
+                    SettingsDivider()
+                    SettingsNavigationRow(
+                        "镜像下载",
+                        if (mirrorEnabled) "已开启 · $mirrorBaseInput" else "关闭 · 直连 GitHub",
+                        onClick = { showMirrorDialog = true }
+                    )
                 }
             }
         }
@@ -8418,6 +8428,23 @@ fun SettingsRootScreen(
             installPermissionLauncher.launch(SleepDownUpdater.unknownSourcesSettingsIntent(context))
         }
     )
+    MirrorDownloadDialog(
+        show = showMirrorDialog,
+        enabled = mirrorEnabled,
+        baseInput = mirrorBaseInput,
+        backdrop = backdrop,
+        config = state.config,
+        onEnabledChange = { mirrorEnabled = it },
+        onBaseChange = { mirrorBaseInput = it },
+        onResetBase = { mirrorBaseInput = DefaultUpdateMirrorBase },
+        onSave = {
+            SleepDownUpdater.setMirrorEnabled(context, mirrorEnabled)
+            SleepDownUpdater.setMirrorBase(context, mirrorBaseInput)
+            mirrorBaseInput = SleepDownUpdater.mirrorBase(context)
+            showMirrorDialog = false
+        },
+        onDismiss = { showMirrorDialog = false }
+    )
 }
 
 private sealed interface SettingsUpdateDialog {
@@ -8428,6 +8455,143 @@ private sealed interface SettingsUpdateDialog {
     data class NoApk(val release: AppReleaseInfo) : SettingsUpdateDialog
     data class Error(val message: String) : SettingsUpdateDialog
     data object InstallPermissionRequired : SettingsUpdateDialog
+}
+
+/** 下载进度：总大小未知时给一条不会停的进度条，别让用户以为卡死。 */
+@Composable
+private fun UpdateDownloadProgressBar(
+    percent: Int?,
+    downloadedBytes: Long,
+    totalBytes: Long
+) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val fill = MaterialTheme.colorScheme.primary
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedRectangle(3.dp))
+                .background(track)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(
+                        if (percent == null) 0.28f else (percent / 100f).coerceIn(0f, 1f)
+                    )
+                    .fillMaxHeight()
+                    .background(fill)
+            )
+        }
+        Text(
+            text = when {
+                percent == null && downloadedBytes > 0L ->
+                    "已下载 ${formatUpdateSize(downloadedBytes)}"
+                percent == null -> "正在连接下载源…"
+                totalBytes > 0L ->
+                    "$percent% · ${formatUpdateSize(downloadedBytes)} / ${formatUpdateSize(totalBytes)}"
+                else -> "$percent%"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun formatUpdateSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    return if (kb < 1024.0) {
+        String.format(Locale.getDefault(), "%.1f KB", kb)
+    } else {
+        String.format(Locale.getDefault(), "%.1f MB", kb / 1024.0)
+    }
+}
+
+/** 镜像下载设置：开关 + 可自定义的镜像前缀（默认 v6.gh-proxy.org）。 */
+@Composable
+private fun MirrorDownloadDialog(
+    show: Boolean,
+    enabled: Boolean,
+    baseInput: String,
+    backdrop: Backdrop?,
+    config: ScheduleConfigEntity,
+    onEnabledChange: (Boolean) -> Unit,
+    onBaseChange: (String) -> Unit,
+    onResetBase: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val foreground = appPanelForegroundColor(config)
+    SleepDownPickerDialog(
+        show = show,
+        title = "镜像下载",
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        config = config,
+        contentSpacing = 12.dp,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+        blurRadius = 10.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("使用镜像下载", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "只影响 APK 下载，检查更新仍然直连 GitHub。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = foreground.copy(alpha = 0.70f)
+                )
+            }
+            LiquidControlToggle(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                backdrop = backdrop
+            )
+        }
+        Text(
+            "镜像地址（前缀）",
+            style = MaterialTheme.typography.labelSmall,
+            color = foreground.copy(alpha = 0.70f)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedRectangle(12.dp))
+                .background(foreground.copy(alpha = 0.08f))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            BasicTextField(
+                value = baseInput,
+                onValueChange = onBaseChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = foreground),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Text(
+            "会拼在原链接前面，例如 ${DefaultUpdateMirrorBase}https://github.com/…",
+            style = MaterialTheme.typography.labelSmall,
+            color = foreground.copy(alpha = 0.60f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+        ) {
+            LiquidMenuButton(backdrop = backdrop, label = "恢复默认", onClick = onResetBase)
+            LiquidMenuButton(
+                backdrop = backdrop,
+                label = "保存",
+                onClick = onSave,
+                textColorOverride = ComposeColor.White,
+                surfaceColorOverride = ComposeColor(0xFF0A84FF).copy(alpha = 0.72f)
+            )
+        }
+    }
 }
 
 @Composable
@@ -8442,6 +8606,8 @@ private fun SettingsUpdateDialogHost(
     onOpenBackup: () -> Unit,
     onRequestInstallPermission: () -> Unit
 ) {
+    val context = LocalContext.current
+    val downloadingMirror = if (SleepDownUpdater.isMirrorEnabled(context)) "通过镜像下载" else "从 GitHub 下载"
     when (dialog) {
         null -> Unit
         SettingsUpdateDialog.Checking -> LiquidAlertDialog(
@@ -8457,7 +8623,7 @@ private fun SettingsUpdateDialogHost(
             val notes = release.notes.trim().ifBlank { "该版本没有填写更新说明。" }
             LiquidAlertDialog(
                 title = "发现新版本 ${release.name}",
-                message = "$notes\n\n当前将从 GitHub 下载 APK，安装前仍会由系统向你确认。",
+                message = "$notes\n\n当前将$downloadingMirror APK，安装前仍会由系统向你确认。",
                 actions = listOf(
                     LiquidAlertAction("稍后", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
                     LiquidAlertAction("下载并安装", LiquidAlertActionStyle.Primary) { onDownload(release) }
@@ -8475,20 +8641,31 @@ private fun SettingsUpdateDialogHost(
             config = config,
             onDismissRequest = onDismiss
         )
-        is SettingsUpdateDialog.Downloading -> LiquidAlertDialog(
-            title = "正在下载 ${dialog.release.name}",
-            message = "正在从 GitHub 下载 APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
-            actions = listOf(
-                LiquidAlertAction(
-                    "后台下载",
-                    LiquidAlertActionStyle.Secondary,
-                    onClick = onDismiss
-                )
-            ),
-            backdrop = backdrop,
-            config = config,
-            onDismissRequest = onDismiss
-        )
+        is SettingsUpdateDialog.Downloading -> {
+            val downloadState by SleepDownUpdater.downloadState.collectAsStateWithLifecycle()
+            val downloading = downloadState as? UpdateDownloadState.Downloading
+            LiquidAlertDialog(
+                title = "正在下载 ${dialog.release.name}",
+                message = "正在$downloadingMirror APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
+                messageContent = {
+                    UpdateDownloadProgressBar(
+                        percent = downloading?.progressPercent,
+                        downloadedBytes = downloading?.downloadedBytes ?: 0L,
+                        totalBytes = downloading?.totalBytes ?: -1L
+                    )
+                },
+                actions = listOf(
+                    LiquidAlertAction(
+                        "后台下载",
+                        LiquidAlertActionStyle.Secondary,
+                        onClick = onDismiss
+                    )
+                ),
+                backdrop = backdrop,
+                config = config,
+                onDismissRequest = onDismiss
+            )
+        }
         is SettingsUpdateDialog.NoApk -> LiquidAlertDialog(
             title = "Release 中没有 APK",
             message = "已找到 ${dialog.release.name}，但该 Release 没有附带 APK 安装包。可以查看发行版，或使用备用下载页。",
