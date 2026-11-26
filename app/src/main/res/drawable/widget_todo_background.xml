@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4×2 小组件里待办行的卡片底色：米黄，和课程的白卡明确区分。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#FFFFF3D6" />
+    <corners android:radius="14dp" />
+</shape>

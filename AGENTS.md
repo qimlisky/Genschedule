@@ -446,3 +446,13 @@ GenSchedule 不只是课程表，还包含 AI 导入、Liquid Glass 和 Android 
 - 小步修改；
 - 验证结果；
 - 保持长期演进能力。
+
+## 19. 今日课程小组件（4×2）规格
+
+`TodayCoursesWidgetProvider`（`res/xml/today_courses_widget_info.xml`，`targetCellWidth=4`、`targetCellHeight=2`）就是「4×2 的今日课程」，不要再扩成 4×3：
+
+- **正文固定 2 行**。桌面回传的高度往往大于 provider 的 `minHeight`，若按高度自适应会多排一行，看起来变成 4×3，也和设置页里的 4×2 预览不一致；行数上限锁死 2 行（`coursesWidgetLayoutMetrics` 的 `maximumRows`）。
+- **内容优先级**：今日剩余课程 → 待办 → 明日课程，填满 2 行即止。
+- **明日课程只在今天完全没有课时才显示**；今天还有课（含待上的课）就不拿明日课程占位。
+- **课程与待办视觉必须区分**：课程用彩色竖条 + 白卡（深色主题深卡）；待办**不要彩色竖条**，用米黄卡片 `widget_todo_background`，时间栏固定写「待办」，第二行写截止信息（今天截止 / 明天截止 / 已逾期 / 日期），文字固定深棕色，不跟随深浅主题。
+- 2×2 那张（`TodayCoursesSquareWidgetProvider`）保持纯课程，不混排待办。

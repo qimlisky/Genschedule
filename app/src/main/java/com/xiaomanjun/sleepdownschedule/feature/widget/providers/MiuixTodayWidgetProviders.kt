@@ -40,25 +40,28 @@ import kotlin.math.roundToInt
 internal enum class TodayWidgetVariant { LARGE, SQUARE }
 
 /**
- * 4×2 小组件一行的内容。行数是固定的 4 行，按优先级排：
- * 今日剩余课程 → 待办 → 明日课程。
+ * 4×2 小组件一行的内容。这张是 4 列 × 2 行的组件，正文固定两行，按优先级排：
+ * 今日剩余课程 → 待办 → 明日课程（今日有课时不排明日课程）。
  */
 private sealed interface TodayWidgetEntry {
     data class Course(val course: CourseEntity, val isTomorrow: Boolean) : TodayWidgetEntry
     data class Todo(val todo: TodoEntity) : TodayWidgetEntry
 }
 
-private const val TodoIndicatorLight = 0xFF007AFF.toInt()
-private const val TodoIndicatorDark = 0xFF62B5FF.toInt()
+/** 待办行的固定标签：课程显示节次时间，待办显示「待办」，两类内容一眼能分开。 */
+private const val TodoLabel = "待办"
 
-/** 待办在时间栏的两行字：上面是截止日期，下面是「截止」或「已逾期」。 */
-private fun todoDeadlineLabels(due: LocalDate?, today: LocalDate): Pair<String, String> = when {
-    due == null -> "待办" to ""
-    due.isBefore(today) -> "逾期" to "${due.monthValue}月${due.dayOfMonth}日"
-    due.isEqual(today) -> "今天" to "截止"
-    due.isEqual(today.plusDays(1)) -> "明天" to "截止"
-    due.isEqual(today.plusDays(2)) -> "后天" to "截止"
-    else -> "${due.monthValue}月${due.dayOfMonth}日" to "截止"
+private val TodoPrimaryColor = 0xFF50391C.toInt()
+private val TodoSecondaryColor = 0xB350391C.toInt()
+
+/** 待办时间栏的第二行：截止信息，没有截止日期就留空。 */
+private fun todoDeadlineLabel(due: LocalDate?, today: LocalDate): String = when {
+    due == null -> ""
+    due.isBefore(today) -> "已逾期"
+    due.isEqual(today) -> "今天截止"
+    due.isEqual(today.plusDays(1)) -> "明天截止"
+    due.isEqual(today.plusDays(2)) -> "后天截止"
+    else -> "${due.monthValue}月${due.dayOfMonth}日"
 }
 
 private val widgetWorkMutex = Mutex()
@@ -115,7 +118,9 @@ internal fun coursesWidgetLayoutMetrics(
     val availableHeightDp = (
         size.heightDp - verticalPaddingDp * 2 - headerHeightDp - courseTopMarginDp
     ).coerceAtLeast(MinimumCourseRowHeightDp)
-    val maximumRows = if (isSquare) 2 else 4
+    // 4×2 就是 2 行正文：桌面实际给的高度往往比 appwidget-provider 里的 minHeight 大，
+    // 交给高度自己算会多排出一行，看起来变成 4×3，和应用里的 4×2 预览也对不上。
+    val maximumRows = 2
     val comfortableRows = floor(
         (availableHeightDp + groupGapDp).toFloat() /
             (ComfortableCourseRowHeightDp + groupGapDp).toFloat()
@@ -609,11 +614,14 @@ internal object MiuixTodayWidgetRenderer {
         val tomorrowCourses = coursesForDate(state, today.plusDays(1))
         val allCourses = if (tomorrowMode) tomorrowCourses else todayCourses
         // 4×2 是一张按优先级排的统一列表：今日剩余课程 → 待办 → 明日课程。
+        // 明日课程只在今天完全没有课时才补进来，今天还有课就不拿明天的课占位置。
         val entries: List<TodayWidgetEntry> = if (variant == TodayWidgetVariant.LARGE) {
             buildList<TodayWidgetEntry> {
                 addAll(todayCourses.map { TodayWidgetEntry.Course(it, isTomorrow = false) })
                 todos.forEach { add(TodayWidgetEntry.Todo(it)) }
-                addAll(tomorrowCourses.map { TodayWidgetEntry.Course(it, isTomorrow = true) })
+                if (todayCourses.isEmpty()) {
+                    addAll(tomorrowCourses.map { TodayWidgetEntry.Course(it, isTomorrow = true) })
+                }
             }
         } else {
             emptyList()
@@ -783,6 +791,7 @@ internal object MiuixTodayWidgetRenderer {
                 when (entry) {
                     is TodayWidgetEntry.Course -> {
                         val course = entry.course
+                        setViewVisibility(indicators[index], View.VISIBLE)
                         setTextViewText(starts[index], courseStartTime(course, state.periods)?.format(timeFormatter).orEmpty())
                         // 明日课程在时间栏第二行标一下「明日」，免得和今天的课看混。
                         setTextViewText(
@@ -800,12 +809,15 @@ internal object MiuixTodayWidgetRenderer {
                     }
                     is TodayWidgetEntry.Todo -> {
                         val due = runCatching { LocalDate.parse(entry.todo.dueDate) }.getOrNull()
-                        val (deadline, suffix) = todoDeadlineLabels(due, today)
-                        setTextViewText(starts[index], deadline)
-                        setTextViewText(ends[index], suffix)
+                        // 待办不用课程那套彩色竖条和白色卡片，换成米黄底 + 「待办」字样，
+                        // 免得和课程混在一起看不出这是另一类东西。
+                        setViewVisibility(indicators[index], View.GONE)
+                        setViewVisibility(backgrounds[index], View.GONE)
+                        setInt(rows[index], "setBackgroundResource", R.drawable.widget_todo_background)
+                        setTextViewText(starts[index], TodoLabel)
+                        setTextViewText(ends[index], todoDeadlineLabel(due, today))
                         setTextViewText(names[index], entry.todo.title)
                         setTextViewText(details[index], "")
-                        setInt(indicators[index], "setColorFilter", if (dark) TodoIndicatorDark else TodoIndicatorLight)
                     }
                 }
                 setWidgetTextSize(starts[index], typography.timeSp)
@@ -813,12 +825,20 @@ internal object MiuixTodayWidgetRenderer {
                 setWidgetTextSize(names[index], typography.courseNameSp)
                 setWidgetTextSize(details[index], typography.courseDetailSp)
                 setWidgetIndicatorHeight(indicators[index], metrics.indicatorHeightDp)
-                val primary = custom?.content?.getOrNull(index) ?: custom?.header
-                val secondary = custom?.contentSecondary?.getOrNull(index) ?: custom?.headerSecondary
-                setTextColor(starts[index], primary ?: if (dark) Color.argb(210, 255, 255, 255) else Color.argb(180, 17, 17, 17))
-                setTextColor(ends[index], secondary ?: if (dark) Color.argb(140, 255, 255, 255) else Color.argb(105, 17, 17, 17))
-                setTextColor(names[index], primary ?: if (dark) Color.WHITE else Color.rgb(17, 17, 17))
-                setTextColor(details[index], secondary ?: if (dark) Color.argb(150, 255, 255, 255) else Color.argb(105, 17, 17, 17))
+                if (entry is TodayWidgetEntry.Todo) {
+                    // 米黄卡片上固定用深色字，跟着系统的深浅主题走会看不清。
+                    setTextColor(starts[index], TodoPrimaryColor)
+                    setTextColor(ends[index], TodoSecondaryColor)
+                    setTextColor(names[index], TodoPrimaryColor)
+                    setTextColor(details[index], TodoSecondaryColor)
+                } else {
+                    val primary = custom?.content?.getOrNull(index) ?: custom?.header
+                    val secondary = custom?.contentSecondary?.getOrNull(index) ?: custom?.headerSecondary
+                    setTextColor(starts[index], primary ?: if (dark) Color.argb(210, 255, 255, 255) else Color.argb(180, 17, 17, 17))
+                    setTextColor(ends[index], secondary ?: if (dark) Color.argb(140, 255, 255, 255) else Color.argb(105, 17, 17, 17))
+                    setTextColor(names[index], primary ?: if (dark) Color.WHITE else Color.rgb(17, 17, 17))
+                    setTextColor(details[index], secondary ?: if (dark) Color.argb(150, 255, 255, 255) else Color.argb(105, 17, 17, 17))
+                }
             }
         }
     }
