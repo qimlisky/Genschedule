@@ -686,7 +686,7 @@ private fun EmptyTodoHint(secondaryColor: Color) {
         Text(text = "还没有待办", color = secondaryColor, fontSize = 15.sp)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "在上面写一条，选个日期就会有提醒；长按某条可以改文字和日期",
+            text = "在上面写一条，选个日期就会有提醒；点右边的「修改」可以改文字和日期",
             color = secondaryColor.copy(alpha = 0.7f),
             fontSize = 12.sp
         )
@@ -767,20 +767,21 @@ private fun TodoRow(
             Spacer(Modifier.height(3.dp))
             Text(text = dueText, color = dueColor, fontSize = 12.sp)
         }
-        // 已完成的条目滑动删除不明显，给一个看得见的删除入口（点它只删这一条，不会切换完成状态）。
-        if (todo.done) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "删除",
-                color = Color(0xFFE5484D),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onDelete)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
-        }
+        // 未完成的给一个看得见的「修改」入口（长按也能改）；已完成那条给「删除」。
+        // 点这两个只做自己那件事，不会顺带切换完成状态。
+        Spacer(Modifier.width(8.dp))
+        val actionLabel = if (todo.done) "删除" else "修改"
+        val actionColor = if (todo.done) Color(0xFFE5484D) else accent
+        Text(
+            text = actionLabel,
+            color = actionColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = if (todo.done) onDelete else onEditRequest)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
     }
 }
 
