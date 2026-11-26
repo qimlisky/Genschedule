@@ -43,29 +43,30 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
 
-private const val GiteeOwner = "xiaomanjun233"
-private const val GiteeRepository = "SleepDown-Schedule"
-private const val GiteeApiBase = "https://gitee.com/api/v5"
-private const val GiteeRepositoryUrl = "https://gitee.com/$GiteeOwner/$GiteeRepository"
+private const val UpdateOwner = "qimlisky"
+private const val UpdateRepository = "Genschedule"
+private const val GitHubApiBase = "https://api.github.com"
+private const val UpdateRepositoryUrl = "https://github.com/$UpdateOwner/$UpdateRepository"
 private const val ApkMimeType = "application/vnd.android.package-archive"
 private const val UpdatePreferences = "app_update_state"
 private const val LastCheckDateKey = "last_check_date"
 private const val LatestTagKey = "latest_tag"
 private const val IncludeBetaKey = "include_beta"
 
-data class GiteeReleaseInfo(
+data class AppReleaseInfo(
     val name: String,
     val tagName: String,
     val notes: String,
     val apkName: String?,
     val apkUrl: String?,
     val releaseUrl: String,
-    val prerelease: Boolean
+    val prerelease: Boolean,
+    val draft: Boolean = false
 )
 
-sealed interface GiteeUpdateCheckResult {
-    data class UpdateAvailable(val release: GiteeReleaseInfo) : GiteeUpdateCheckResult
-    data class UpToDate(val release: GiteeReleaseInfo) : GiteeUpdateCheckResult
+sealed interface UpdateCheckResult {
+    data class UpdateAvailable(val release: AppReleaseInfo) : UpdateCheckResult
+    data class UpToDate(val release: AppReleaseInfo) : UpdateCheckResult
 }
 
 sealed interface UpdateDownloadState {
@@ -84,7 +85,7 @@ sealed interface UpdateDownloadState {
     data class Failed(val releaseTag: String, val message: String) : UpdateDownloadState
 }
 
-object GiteeAppUpdater {
+object SleepDownUpdater {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val _updateAvailable = MutableStateFlow(false)
     val updateAvailable: StateFlow<Boolean> = _updateAvailable.asStateFlow()
@@ -121,41 +122,43 @@ object GiteeAppUpdater {
         preferences(context).edit {putString(LastCheckDateKey, date.toString())}
     }
 
-    fun recordCheckResult(context: Context, result: GiteeUpdateCheckResult) {
+    fun recordCheckResult(context: Context, result: UpdateCheckResult) {
         val release = when (result) {
-            is GiteeUpdateCheckResult.UpdateAvailable -> result.release
-            is GiteeUpdateCheckResult.UpToDate -> result.release
+            is UpdateCheckResult.UpdateAvailable -> result.release
+            is UpdateCheckResult.UpToDate -> result.release
         }
         preferences(context).edit {putString(LatestTagKey, release.tagName)}
-        _updateAvailable.value = result is GiteeUpdateCheckResult.UpdateAvailable
+        _updateAvailable.value = result is UpdateCheckResult.UpdateAvailable
     }
 
-    suspend fun checkForUpdate(context: Context, currentVersionName: String): Result<GiteeUpdateCheckResult> =
+    suspend fun checkForUpdate(context: Context, currentVersionName: String): Result<UpdateCheckResult> =
         withContext(Dispatchers.IO) {
             runCatching {
                 check(AppDistribution.supportsSelfUpdate) {
                     "当前应用商店发行版不支持应用内 APK 更新"
                 }
-                val releases = mutableListOf<GiteeReleaseInfo>()
+                val releases = mutableListOf<AppReleaseInfo>()
                 var page = 1
                 do {
-                    val endpoint = "$GiteeApiBase/repos/$GiteeOwner/$GiteeRepository/releases?page=$page&per_page=100"
+                    // GitHub Releases API：草稿不会出现在未认证的列表里，这里仍按 draft 再过滤一次。
+                    val endpoint = "$GitHubApiBase/repos/$UpdateOwner/$UpdateRepository/releases" +
+                        "?per_page=100&page=$page"
                     val entries = json.parseToJsonElement(readText(endpoint)) as? JsonArray
-                        ?: error("Gitee 返回了无法识别的版本列表")
+                        ?: error("GitHub 返回了无法识别的版本列表")
                     releases += entries.map { it.jsonObjectOrThrow().toReleaseInfo() }
                     page++
                 } while (entries.size == 100)
                 val release = selectRelease(releases, includesBeta(context))
                     ?: error("当前更新渠道暂无可用版本")
                 if (isVersionNewer(release.tagName, currentVersionName)) {
-                    GiteeUpdateCheckResult.UpdateAvailable(release)
+                    UpdateCheckResult.UpdateAvailable(release)
                 } else {
-                    GiteeUpdateCheckResult.UpToDate(release)
+                    UpdateCheckResult.UpToDate(release)
                 }
             }
         }
 
-    suspend fun downloadApk(context: Context, release: GiteeReleaseInfo): Result<File> {
+    suspend fun downloadApk(context: Context, release: AppReleaseInfo): Result<File> {
         if (!AppDistribution.supportsSelfUpdate) {
             return Result.failure(IllegalStateException("当前应用商店发行版不支持应用内 APK 更新"))
         }
@@ -176,7 +179,7 @@ object GiteeAppUpdater {
     }
 
     @Synchronized
-    private fun startDownloadService(context: Context, release: GiteeReleaseInfo, downloadUrl: String) {
+    private fun startDownloadService(context: Context, release: AppReleaseInfo, downloadUrl: String) {
         val current = _downloadState.value
         if (current is UpdateDownloadState.Downloading) {
             if (current.releaseTag == release.tagName) return
@@ -261,8 +264,9 @@ object GiteeAppUpdater {
         return latestVersion.sequence > currentVersion.sequence
     }
 
-    internal fun selectRelease(releases: List<GiteeReleaseInfo>, includeBeta: Boolean): GiteeReleaseInfo? =
-        releases.filter { includeBeta || (!it.prerelease && !ParsedVersion.parse(it.tagName).isPrerelease) }
+    internal fun selectRelease(releases: List<AppReleaseInfo>, includeBeta: Boolean): AppReleaseInfo? =
+        releases.filter { !it.draft }
+            .filter { includeBeta || (!it.prerelease && !ParsedVersion.parse(it.tagName).isPrerelease) }
             .maxWithOrNull { left, right ->
                 when {
                     isVersionNewer(left.tagName, right.tagName) -> 1
@@ -274,24 +278,25 @@ object GiteeAppUpdater {
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(UpdatePreferences, Context.MODE_PRIVATE)
 
-    private fun JsonObject.toReleaseInfo(): GiteeReleaseInfo {
+    private fun JsonObject.toReleaseInfo(): AppReleaseInfo {
         val tag = string("tag_name").ifBlank { string("name") }
-        require(tag.isNotBlank()) { "Gitee Release 缺少版本标签" }
+        require(tag.isNotBlank()) { "GitHub Release 缺少版本标签" }
         val asset = releaseAssets().firstOrNull { asset ->
             asset.name.endsWith(".apk", ignoreCase = true) ||
                 asset.url.substringBefore('?').endsWith(".apk", ignoreCase = true)
         }
         val releasePage = string("html_url").ifBlank {
-            "$GiteeRepositoryUrl/releases/tag/${Uri.encode(tag)}"
+            "$UpdateRepositoryUrl/releases/tag/${Uri.encode(tag)}"
         }
-        return GiteeReleaseInfo(
+        return AppReleaseInfo(
             name = string("name").ifBlank { tag },
             tagName = tag,
             notes = string("body"),
             apkName = asset?.name,
             apkUrl = asset?.url,
             releaseUrl = releasePage,
-            prerelease = (this["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false
+            prerelease = (this["prerelease"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            draft = (this["draft"] as? JsonPrimitive)?.booleanOrNull ?: false
         )
     }
 
@@ -363,7 +368,7 @@ object GiteeAppUpdater {
             val status = responseCode
             if (status !in 200..299) {
                 val detail = errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                throw IllegalStateException("Gitee 请求失败（$status）${detail.take(160)}")
+                throw IllegalStateException("GitHub 请求失败（$status）${detail.take(160)}")
             }
             return inputStream.use(block)
         } finally {
@@ -394,7 +399,7 @@ class UpdateDownloadForegroundService : Service() {
         }
         if (downloadJob?.isActive == true) {
             if (activeTag != tag) {
-                GiteeAppUpdater.publishDownloadState(
+                SleepDownUpdater.publishDownloadState(
                     UpdateDownloadState.Failed(tag, "已有其他版本正在下载，请等待完成后重试")
                 )
             }
@@ -406,9 +411,9 @@ class UpdateDownloadForegroundService : Service() {
         downloadJob = serviceScope.launch {
             try {
                 var lastPercent: Int? = null
-                GiteeAppUpdater.performDownload(this@UpdateDownloadForegroundService, url, tag, apkName) { downloaded, total ->
+                SleepDownUpdater.performDownload(this@UpdateDownloadForegroundService, url, tag, apkName) { downloaded, total ->
                     val state = UpdateDownloadState.Downloading(tag, name, downloaded, total)
-                    GiteeAppUpdater.publishDownloadState(state)
+                    SleepDownUpdater.publishDownloadState(state)
                     val percent = state.progressPercent
                     if (percent != lastPercent || percent == null) {
                         getSystemService(NotificationManager::class.java)
@@ -417,12 +422,12 @@ class UpdateDownloadForegroundService : Service() {
                     }
                 }.fold(
                     onSuccess = { apk ->
-                        GiteeAppUpdater.publishDownloadState(UpdateDownloadState.Completed(tag, apk))
+                        SleepDownUpdater.publishDownloadState(UpdateDownloadState.Completed(tag, apk))
                         finishForeground(completedNotification(name, apk))
                     },
                     onFailure = { error ->
                         val message = error.message ?: "更新下载失败"
-                        GiteeAppUpdater.publishDownloadState(UpdateDownloadState.Failed(tag, message))
+                        SleepDownUpdater.publishDownloadState(UpdateDownloadState.Failed(tag, message))
                         finishForeground(failedNotification(name, message))
                     }
                 )
@@ -589,4 +594,4 @@ private fun JsonObject.string(key: String): String =
     (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
 private fun JsonElement.jsonObjectOrThrow(): JsonObject =
-    this as? JsonObject ?: error("Gitee 返回了无法识别的数据")
+    this as? JsonObject ?: error("GitHub 返回了无法识别的数据")
