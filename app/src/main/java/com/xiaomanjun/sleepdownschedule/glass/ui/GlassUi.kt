@@ -1107,7 +1107,8 @@ fun BlueStatusGlassPill(
             )
         }
         GlassSurface(
-            backdrop = backdrop,
+            // 纯净底色时关掉背景采样：玻璃会把模糊壁纸画在胶囊里，把纯蓝冲成灰白。
+            backdrop = if (pureFill) null else backdrop,
             config = config,
             shape = shape,
             tokens = GlassTokens.pill().copy(
