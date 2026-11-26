@@ -533,16 +533,23 @@ fun buildCourseCardColorAssignments(
     val lastResortCandidates = candidates.ifEmpty { bases }
     val available = candidates.toMutableList()
     val assignedByKey = linkedMapOf<String, Long>()
-    val allocationOrder = keys.sortedWith(compareByDescending<String> { adjacentKeys[it].orEmpty().size }.thenBy { it })
+    // 分配顺序固定为"课程创建顺序"（同名的课程取最早的那个 id），不能按邻接数量排序：
+    // 后者会因为新加的一节课改变了已有课程的邻接关系而把整张课表的颜色重洗一遍。
+    // 新课程的 id 最大、永远排在最后，所以它只能拿剩下的颜色，动不了已经在屏幕上的卡。
+    val allocationOrder = keys.sortedWith(
+        compareBy<String> {
+            coursesByKey[it].orEmpty().minOfOrNull { course -> course.id } ?: Long.MAX_VALUE
+        }.thenBy { it }
+    )
     allocationOrder.forEachIndexed { index, key ->
         if (available.isEmpty()) {
             assignedByKey[key] =
                 lastResortCandidates[(key.hashCode() and Int.MAX_VALUE) % lastResortCandidates.size]
             return@forEachIndexed
         }
-        val preferred = (key.hashCode() and Int.MAX_VALUE) % available.size
         val selectedIndex = if (assignedByKey.isEmpty()) {
-            preferred
+            // 第一张卡固定拿候选表的头一个：起点确定，后面所有选择才可复现。
+            0
         } else {
             available.indices.maxByOrNull { candidateIndex ->
                 val candidate = available[candidateIndex]
@@ -556,9 +563,10 @@ fun buildCourseCardColorAssignments(
                         kotlin.math.abs(a.saturation - b.saturation) < 0.14f &&
                         kotlin.math.abs(a.value - b.value) < 0.12f
                 }
-                val preferenceDistance = kotlin.math.abs(candidateIndex - preferred).toDouble() / available.size
+                // 这里刻意不含任何与候选表长度相关的项：候选表会随课程数量变长，
+                // 一旦参与打分，新增课程就会把前面已分配的颜色挤走。
                 separation + adjacentAppearance * 0.18 - sameFamilyPenalty * 0.20 -
-                    preferenceDistance * 0.004 - index * 0.0000001
+                    index * 0.0000001
             } ?: 0
         }
         assignedByKey[key] = available.removeAt(selectedIndex)
