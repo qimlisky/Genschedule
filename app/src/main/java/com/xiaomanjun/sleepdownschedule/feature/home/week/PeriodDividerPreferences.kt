@@ -11,14 +11,14 @@ import android.content.Context
 internal object PeriodDividerPreferences {
     private const val PreferencesName = "period_divider_preferences"
 
-    fun boundary(context: Context, scheduleId: Long): Int =
+    fun boundary(context: Context, scheduleId: Int): Int =
         preferences(context).getInt(key(scheduleId), 0)
 
-    fun setBoundary(context: Context, scheduleId: Long, boundary: Int) {
+    fun setBoundary(context: Context, scheduleId: Int, boundary: Int) {
         preferences(context).edit().putInt(key(scheduleId), boundary.coerceAtLeast(0)).apply()
     }
 
-    private fun key(scheduleId: Long) = "period_divider_boundary_$scheduleId"
+    private fun key(scheduleId: Int) = "period_divider_boundary_$scheduleId"
 
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PreferencesName, Context.MODE_PRIVATE)
