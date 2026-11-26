@@ -933,6 +933,22 @@ fun CourseScheduleAppUi(
     val periodDividerBoundary = remember(screen, context, state.config.id) {
         PeriodDividerPreferences.boundary(context, state.config.id)
     }
+    // 无壁纸底色同样只存 SharedPreferences：null 表示没设置过，继续用内置默认色。
+    var customNoWallpaperBackground by remember(context) {
+        mutableStateOf(
+            NoWallpaperBackgroundPreferences.color(context)
+                .takeIf { it != NoWallpaperBackgroundPreferences.Unset }
+        )
+    }
+    fun updateNoWallpaperBackground(color: Long?) {
+        val next = color?.takeIf { it != 0L }
+        if (next == null) {
+            NoWallpaperBackgroundPreferences.clear(context)
+        } else {
+            NoWallpaperBackgroundPreferences.setColor(context, next)
+        }
+        customNoWallpaperBackground = next
+    }
     val remoteExperience by SleepDownRemoteConfig.experience.collectAsStateWithLifecycle()
     val remoteConfigState by SleepDownRemoteConfig.state.collectAsStateWithLifecycle()
     fun requestSettingsExit(action: () -> Unit) {
@@ -1149,7 +1165,8 @@ fun CourseScheduleAppUi(
     // 状态栏那一条露的是窗口底色（内容区画不到那里），所以它得跟着当前页面走：
     // 课程/待办用课表底色，设置页用设置页底色，否则会出现一条比页面更蓝的带子。
     val windowSurfaceColor = when (screen) {
-        Screen.Home, Screen.Todo -> homeNoWallpaperBackgroundColor(appDarkTheme)
+        Screen.Home, Screen.Todo -> customNoWallpaperBackground?.let { ComposeColor(it.toInt()) }
+            ?: homeNoWallpaperBackgroundColor(appDarkTheme)
         Screen.Config -> settingsPageBackground(state.config)
         else -> appThemeWindowBackgroundColor(appDarkTheme)
     }
@@ -2243,7 +2260,8 @@ fun CourseScheduleAppUi(
         LocalGlassSceneState provides glassSceneState,
         LocalCourseGlassRestoreRegistry provides courseGlassRestoreRegistry,
         LocalCourseGlassMaterialRevealProgress provides courseGlassMaterialRevealProgressProvider,
-        LocalCenteredDialogSceneBackdrop provides centeredDialogSceneBackdrop
+        LocalCenteredDialogSceneBackdrop provides centeredDialogSceneBackdrop,
+        LocalCustomNoWallpaperBackground provides customNoWallpaperBackground?.let { ComposeColor(it.toInt()) }
     ) {
     // Home now owns an explicit Miuix root scaffold, matching the already-fixed secondary-page
     // topology. Its complete business stack is the underlay; Miuix renders every second-level
@@ -3471,7 +3489,9 @@ fun CourseScheduleAppUi(
                         eventKey = key,
                         active = active
                     )
-                }
+                },
+                noWallpaperBackground = customNoWallpaperBackground,
+                onNoWallpaperBackgroundChange = ::updateNoWallpaperBackground
             )
         }
     )
@@ -6230,7 +6250,9 @@ fun PersonalizePanel(
     onPreviewConfig: (String, ScheduleConfigEntity) -> Unit,
     previewSliderKey: String?,
     previewProgress: Float,
-    onSliderPreviewActiveChange: (String, Boolean) -> Unit
+    onSliderPreviewActiveChange: (String, Boolean) -> Unit,
+    noWallpaperBackground: Long? = null,
+    onNoWallpaperBackgroundChange: (Long?) -> Unit = {}
 ) {
     val rowReveal = remember { Animatable(0f) }
     val rowDensity = LocalDensity.current
@@ -6249,6 +6271,7 @@ fun PersonalizePanel(
     }
     val inheritedCoursePalette = LocalCourseCardPalette.current
     var showCourseColorDialog by remember { mutableStateOf(false) }
+    var showNoWallpaperBackgroundDialog by remember { mutableStateOf(false) }
     var courseColorDialogMode by remember { mutableStateOf(CourseCardColorMode.SOLID) }
     var courseColorDialogStage by remember { mutableStateOf(CourseColorDialogStage.Picker) }
     var courseColorEditorColors by remember { mutableStateOf(listOf(0xFFD6E9FFL)) }
@@ -6378,6 +6401,34 @@ fun PersonalizePanel(
                             )
                         }
                     }
+                }
+                Row(
+                    modifier = Modifier.rowEntrance(1)
+                        .fillMaxWidth()
+                        .personalizePreviewVisibility(previewSliderKey, previewProgress),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(20.dp)
+                                .clip(Capsule())
+                                .background(
+                                    noWallpaperBackground?.let { ComposeColor(it.toInt()) }
+                                        ?: homeNoWallpaperBackgroundColor(appUsesDarkTheme(state.config))
+                                )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("无壁纸底色", style = MaterialTheme.typography.labelLarge)
+                    }
+                    LiquidMenuButton(
+                        backdrop,
+                        "选择颜色",
+                        onClick = { showNoWallpaperBackgroundDialog = true },
+                        textColorOverride = ComposeColor.White,
+                        surfaceColorOverride = ComposeColor(0xFF0A84FF).copy(alpha = 0.72f)
+                    )
                 }
                 WallpaperBlurControl(
                     modifier = Modifier.rowEntrance(1),
@@ -6863,11 +6914,108 @@ fun PersonalizePanel(
         onColorChange = ::updateCourseColorEditor,
         onConfirm = ::commitCourseColorEditor
     )
+    NoWallpaperBackgroundDialog(
+        show = showNoWallpaperBackgroundDialog,
+        selected = noWallpaperBackground,
+        backdrop = backdrop,
+        config = state.config,
+        onDismiss = { showNoWallpaperBackgroundDialog = false },
+        onSelect = onNoWallpaperBackgroundChange
+    )
 }
 
 @Composable
 private fun personalizePanelForegroundColor(config: ScheduleConfigEntity): ComposeColor {
     return homeForegroundColor(config)
+}
+
+/**
+ * 无壁纸底色的可选色：都是能和课程卡区分开的近中性色，浅色/深色各给几档。
+ * 注意这是「一个颜色两套主题共用」，所以列表里两种明度都列出来。
+ */
+private val NoWallpaperBackgroundPalette = listOf(
+    0xFFD4DDEBL, // 内置默认（浅）
+    0xFFF1F2F4L,
+    0xFFE8ECF2L,
+    0xFFEDE8E0L,
+    0xFFE5EFE8L,
+    0xFFF2E8EAL,
+    0xFFE7E9F4L,
+    0xFFDDEDEFL,
+    0xFF1B1B1FL, // 内置默认（深）
+    0xFF121318L,
+    0xFF181A12L,
+    0xFF1D151AL,
+    0xFF121A22L,
+    0xFF231D18L
+)
+
+@Composable
+private fun NoWallpaperBackgroundDialog(
+    show: Boolean,
+    selected: Long?,
+    backdrop: Backdrop?,
+    config: ScheduleConfigEntity,
+    onDismiss: () -> Unit,
+    onSelect: (Long?) -> Unit
+) {
+    val foreground = appPanelForegroundColor(config)
+    SleepDownPickerDialog(
+        show = show,
+        title = "无壁纸底色",
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        config = config,
+        contentSpacing = 12.dp,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+        blurRadius = 10.dp
+    ) {
+        Text(
+            "只在没有壁纸时生效：首页、周视图和待办页共用这一层底色，深色模式和浅色模式都用你挑的这个颜色。",
+            style = MaterialTheme.typography.labelSmall,
+            color = foreground.copy(alpha = 0.72f)
+        )
+        NoWallpaperBackgroundPalette.chunked(5).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                row.forEach { color ->
+                    Surface(
+                        modifier = Modifier.size(38.dp),
+                        shape = Capsule(),
+                        color = ComposeColor(color.toInt()),
+                        border = BorderStroke(
+                            if (color == selected) 3.dp else 1.dp,
+                            if (color == selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                foreground.copy(alpha = 0.28f)
+                            }
+                        ),
+                        onClick = {
+                            onSelect(color)
+                            onDismiss()
+                        }
+                    ) {}
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            LiquidMenuButton(
+                backdrop = backdrop,
+                label = "恢复默认",
+                onClick = {
+                    onSelect(null)
+                    onDismiss()
+                }
+            )
+        }
+    }
 }
 
 @Composable

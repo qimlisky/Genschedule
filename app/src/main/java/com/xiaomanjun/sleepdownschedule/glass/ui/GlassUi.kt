@@ -125,6 +125,17 @@ val LocalCourseCardColorAssignments = compositionLocalOf<Map<String, Long>> { em
 fun homeNoWallpaperBackgroundColor(dark: Boolean): Color =
     if (dark) Color(0xFF1B1B1F) else Color(0xFFD4DDEB)
 
+/** 用户自定义的无壁纸底色；null 表示仍用内置默认色（浅色/深色各一套）。 */
+val LocalCustomNoWallpaperBackground = compositionLocalOf<Color?> { null }
+
+/**
+ * 无壁纸时页面实际使用的底色：用户设置过就用他挑的颜色，否则回到默认。
+ * 首页、待办页和状态栏那条窗口底色都走这里，避免三处各算一套。
+ */
+@Composable
+fun noWallpaperPageBackgroundColor(dark: Boolean): Color =
+    LocalCustomNoWallpaperBackground.current ?: homeNoWallpaperBackgroundColor(dark)
+
 /**
  * 窗口兜底底色（历史值）：只出现在内容区画不到的那一条（状态栏下、导航手势条处）。
  * 页面会自己把真正常用的底色推给窗口，这个值别跟着 [homeNoWallpaperBackgroundColor] 一起调。

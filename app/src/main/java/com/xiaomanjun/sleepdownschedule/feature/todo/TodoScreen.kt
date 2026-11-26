@@ -5,7 +5,7 @@ import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownDesignToke
 import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.SleepDownPickerDialog
 import com.kyant.backdrop.Backdrop
 import com.xiaomanjun.sleepdownschedule.glass.ui.appUsesDarkTheme
-import com.xiaomanjun.sleepdownschedule.glass.ui.homeNoWallpaperBackgroundColor
+import com.xiaomanjun.sleepdownschedule.glass.ui.noWallpaperPageBackgroundColor
 import com.xiaomanjun.sleepdownschedule.model.ScheduleConfigEntity
 import com.xiaomanjun.sleepdownschedule.model.TodoEntity
 
@@ -119,7 +119,7 @@ fun TodoScreen(
 ) {
     val dark = appUsesDarkTheme(config)
     // 背景直接复用课程表在无壁纸时的底色，待办页和课表不再是两种底色。
-    val pageColor = homeNoWallpaperBackgroundColor(dark)
+    val pageColor = noWallpaperPageBackgroundColor(dark)
     val cardColor = if (dark) Color(0xFF242428) else Color.White
     val titleColor = if (dark) Color.White else Color(0xFF111111)
     val secondaryColor = if (dark) Color(0xFF9A9AA0) else Color(0xFF7A7A80)
