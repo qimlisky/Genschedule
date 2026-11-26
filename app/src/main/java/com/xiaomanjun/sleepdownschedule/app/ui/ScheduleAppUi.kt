@@ -923,6 +923,10 @@ fun CourseScheduleAppUi(
     var weekViewStyle by remember(screen, context) {
         mutableStateOf(WeekViewPreferences.style(context))
     }
+    // 分割线是纯展示偏好，存在 SharedPreferences 里；离开设置页回到首页时会重新读取。
+    val periodDividerBoundary = remember(screen, context, state.config.id) {
+        PeriodDividerPreferences.boundary(context, state.config.id)
+    }
     val remoteExperience by SleepDownRemoteConfig.experience.collectAsStateWithLifecycle()
     val remoteConfigState by SleepDownRemoteConfig.state.collectAsStateWithLifecycle()
     fun requestSettingsExit(action: () -> Unit) {
@@ -2698,6 +2702,7 @@ fun CourseScheduleAppUi(
                                      mode = homeMode,
                                      dayViewMode = dayViewMode,
                                      weekViewStyle = weekViewStyle,
+                                     periodDividerBoundary = periodDividerBoundary,
                                      adaptiveMetrics = homeAdaptiveMetrics,
                                     weekCardHeight = weekCardHeight.dp,
                                     displayWeek = homeDisplayWeek,
@@ -2846,14 +2851,14 @@ fun CourseScheduleAppUi(
                                          pendingCourseGroupDelete = emptyList()
                                          homeDialog = HomeDialog.ApplyCourseDelete(course, week)
                                      },
-                                      onAddCourseAtEmptyCell = { weekday, periodIndex ->
+                                      onAddCourseAtEmptyCell = { weekday, periodIndex, periodCount ->
                                           homeDialog = HomeDialog.EditCourse(
                                               course = null,
                                               targetWeek = homeDisplayWeek,
                                               seed = CourseEditorSeed(
                                                   weekday = weekday,
                                                   periodStart = periodIndex,
-                                                  periodEnd = periodIndex
+                                                  periodEnd = periodIndex + periodCount - 1
                                               )
                                           )
                                       },

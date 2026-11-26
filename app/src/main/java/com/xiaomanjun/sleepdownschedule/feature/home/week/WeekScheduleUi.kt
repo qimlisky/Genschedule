@@ -159,6 +159,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import com.kyant.shapes.Capsule
 import androidx.compose.foundation.text.BasicTextField
@@ -347,6 +348,7 @@ internal fun SinglePillWeekScheduleScreen(
     onSwipeWeek: (Int) -> Unit,
     onContentUnderTopBarChange: (Boolean) -> Unit,
     style: WeekViewStyle = WeekViewStyle.NORMAL,
+    periodDividerBoundary: Int = 0,
     weekEditMode: Boolean = false,
     onEnterWeekEditMode: () -> Unit = {},
     onUpdateCourseSingleWeek: (CourseEntity, CourseEntity, Int) -> Unit = { _, _, _ -> },
@@ -354,7 +356,7 @@ internal fun SinglePillWeekScheduleScreen(
     conflictFocusCourseKey: String? = null,
     onResolveCourseConflict: (CourseEntity, CourseEntity, Int) -> Unit = { _, _, _ -> },
     onDeleteCourseSingleWeek: (CourseEntity, Int) -> Unit = { _, _ -> },
-    onAddCourseAtEmptyCell: (weekday: Int, periodIndex: Int) -> Unit = { _, _ -> },
+    onAddCourseAtEmptyCell: (weekday: Int, periodIndex: Int, periodCount: Int) -> Unit = { _, _, _ -> },
     onCourseClick: (CourseEntity, Int, Rect?) -> Unit
 ) {
     // Keep the period rail and the weekday grid on one shared horizontal geometry. The phone
@@ -811,6 +813,7 @@ internal fun SinglePillWeekScheduleScreen(
                                 showSupplementaryRows = supplementaryRowCount > 0,
                                 weekdays = pageWeekdays,
                                 periods = state.periods,
+                                periodDividerBoundary = periodDividerBoundary,
                                 cardHeight = weekGridRowHeight,
                                 cardColor = cardColor,
                                 backdrop = backdrop,
@@ -839,13 +842,29 @@ internal fun SinglePillWeekScheduleScreen(
                                 },
                                 emptyCellTarget = emptyCellTarget?.takeIf { pageWeek == displayWeek },
                                 onEmptyCellTap = { weekday, periodIndex ->
-                                    emptyCellTarget = WeekEmptyCellTarget(weekday, periodIndex)
+                                    // 再次点击同一个空白格即取消，避免"+"卡一直挂在屏幕上。
+                                    emptyCellTarget = if (
+                                        emptyCellTarget?.weekday == weekday &&
+                                        emptyCellTarget?.periodIndex == periodIndex
+                                    ) {
+                                        null
+                                    } else {
+                                        WeekEmptyCellTarget(weekday, periodIndex)
+                                    }
                                 },
+                                onEmptyCellSpanChange = { periodCount ->
+                                    emptyCellTarget = emptyCellTarget?.copy(periodCount = periodCount)
+                                },
+                                onEmptyCellDismiss = { emptyCellTarget = null },
                                 onEmptyCellAddClick = {
                                     val target = emptyCellTarget
                                     emptyCellTarget = null
                                     if (target != null) {
-                                        onAddCourseAtEmptyCell(target.weekday, target.periodIndex)
+                                        onAddCourseAtEmptyCell(
+                                            target.weekday,
+                                            target.periodIndex,
+                                            target.periodCount
+                                        )
                                     }
                                 },
                                 activeOverlayCourseId = weekEditOverlay.request?.course?.id,
@@ -1697,10 +1716,11 @@ private fun renderedWeekSegments(
     }
 }
 
-/** 周视图里被点选、准备新建课程的空白格。 */
+/** 周视图里被点选、准备新建课程的空白格。periodCount 支持向下拖出跨越多节的"+"卡。 */
 data class WeekEmptyCellTarget(
     val weekday: Int,
-    val periodIndex: Int
+    val periodIndex: Int,
+    val periodCount: Int = 1
 )
 
 @Composable
@@ -1746,8 +1766,11 @@ fun WeekDayColumn(
     onFinishResizeOverlay: (Velocity) -> Unit = {},
     onCancelWeekEditOverlay: () -> Unit = {},
     emptyCellPeriodIndex: Int? = null,
+    emptyCellPeriodCount: Int = 1,
+    dividerBoundaryRow: Int = 0,
     emptyCellEnabled: Boolean = false,
     onEmptyCellTap: (periodIndex: Int) -> Unit = {},
+    onEmptyCellSpanChange: (periodCount: Int) -> Unit = {},
     onEmptyCellAddClick: () -> Unit = {}
 ) {
     val density = LocalDensity.current
@@ -1823,14 +1846,40 @@ fun WeekDayColumn(
                 periods.forEach { EmptyWeekCell(cardHeight, emptyBackground) }
             }
         }
+        // 可选的分割线：画在两节之间，首尾渐隐、1dp 细线，课程卡覆盖处自然被挡住。
+        if (dividerBoundaryRow in 1 until periods.size) {
+            val dividerColor = glassForegroundColor(config).copy(alpha = 0.26f)
+            Box(
+                modifier = Modifier
+                    .offset(y = cardHeight * dividerBoundaryRow.toFloat())
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to ComposeColor.Transparent,
+                            0.18f to dividerColor,
+                            0.82f to dividerColor,
+                            1f to ComposeColor.Transparent
+                        )
+                    )
+            )
+        }
         // Tapping an empty cell parks a transparent "+" card in that exact slot; tapping it opens
         // the course editor seeded with this weekday and period.
         emptyCellPeriodIndex?.let { periodIndex ->
             val rowPosition = periodIndexes.indexOf(periodIndex)
             if (rowPosition >= 0) {
+                // 从当前行往下能连续空出来的节数（遇到已有课程就停），拖动不能越过它。
+                val maxSpan = periodIndexes.drop(rowPosition)
+                    .takeWhile { it !in occupiedPeriodIndexes }
+                    .size
+                    .coerceAtLeast(1)
+                val spanCount = emptyCellPeriodCount.coerceIn(1, maxSpan)
+                val currentSpan by rememberUpdatedState(spanCount)
                 val windowSize = currentWindowSizeDp()
                 val cornerWidth = gridColumnWidth.takeIf { it > 0.dp } ?: (windowSize.width / 8f)
-                val ghostHeight = (cardHeight - 4.dp).coerceAtLeast(18.dp)
+                val ghostHeight = (cardHeight * spanCount.toFloat() - 4.dp).coerceAtLeast(18.dp)
                 val ghostCorner = adaptiveWeekCardCornerRadius(
                     cardWidth = (cornerWidth - 4.dp).coerceAtLeast(1.dp),
                     cardHeight = ghostHeight,
@@ -1851,6 +1900,21 @@ fun WeekDayColumn(
                         .clip(ghostShape)
                         .background(ghostForeground.copy(alpha = 0.10f))
                         .border(1.dp, ghostForeground.copy(alpha = 0.32f), ghostShape)
+                        .pointerInput(periodIndex, maxSpan, cardHeight) {
+                            var accumulated = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { accumulated = 0f },
+                                onDragEnd = {},
+                                onDragCancel = {}
+                            ) { change, dragAmount ->
+                                change.consume()
+                                accumulated += dragAmount
+                                val rowHeightPx = cardHeight.toPx().coerceAtLeast(1f)
+                                val next = (1 + (accumulated / rowHeightPx).roundToInt())
+                                    .coerceIn(1, maxSpan)
+                                if (next != currentSpan) onEmptyCellSpanChange(next)
+                            }
+                        }
                         .clickable(
                             interactionSource = ghostInteraction,
                             indication = null,
@@ -2018,7 +2082,10 @@ fun WeekCourseColumnsLayer(
     onFinishResizeOverlay: (Velocity) -> Unit = {},
     onCancelWeekEditOverlay: () -> Unit = {},
     emptyCellTarget: WeekEmptyCellTarget? = null,
+    periodDividerBoundary: Int = 0,
     onEmptyCellTap: (weekday: Int, periodIndex: Int) -> Unit = { _, _ -> },
+    onEmptyCellSpanChange: (periodCount: Int) -> Unit = {},
+    onEmptyCellDismiss: () -> Unit = {},
     onEmptyCellAddClick: () -> Unit = {},
     onCourseClick: (CourseEntity, Rect?) -> Unit
 ) {
@@ -2109,6 +2176,7 @@ fun WeekCourseColumnsLayer(
                         shortcutPivotX = shortcutPivotX,
                         gridColumnWidth = dayColumnWidth,
                         periodRowHeight = cardHeight,
+                        dividerBoundaryRow = periodDividerBoundary,
                         layerOffset = layerOffset,
                         layerTravel = travel,
                         editMode = editMode,
@@ -2122,7 +2190,11 @@ fun WeekCourseColumnsLayer(
                         conflictFocusCourseKey = conflictFocusCourseKey,
                         onResolveCourseConflict = onResolveCourseConflict,
                         onDeleteSingleWeekCourse = onDeleteSingleWeekCourse,
-                        onCourseClick = onCourseClick,
+                        onCourseClick = { course, rect ->
+                            // 点课程卡属于"点了别的地方"，顺手把"+"卡收掉。
+                            if (emptyCellTarget != null) onEmptyCellDismiss()
+                            onCourseClick(course, rect)
+                        },
                         onDragStateChanged = { dayIndex, courseId ->
                             draggingDayIndex = dayIndex
                             draggingCourseId = courseId
@@ -2139,8 +2211,10 @@ fun WeekCourseColumnsLayer(
                         onFinishResizeOverlay = onFinishResizeOverlay,
                         onCancelWeekEditOverlay = onCancelWeekEditOverlay,
                         emptyCellPeriodIndex = emptyCellTarget?.takeIf { it.weekday == day }?.periodIndex,
+                        emptyCellPeriodCount = emptyCellTarget?.takeIf { it.weekday == day }?.periodCount ?: 1,
                         emptyCellEnabled = !editMode && !outgoing,
                         onEmptyCellTap = { periodIndex -> onEmptyCellTap(day, periodIndex) },
+                        onEmptyCellSpanChange = onEmptyCellSpanChange,
                         onEmptyCellAddClick = onEmptyCellAddClick
                     )
                     if (showSupplementaryRows) {

@@ -95,6 +95,9 @@ fun GeneralSettingsScreen(
     var weekViewStyle by remember(context, state.config.id) {
         mutableStateOf(WeekViewPreferences.style(context))
     }
+    var periodDividerBoundary by remember(context, state.config.id) {
+        mutableStateOf(PeriodDividerPreferences.boundary(context, state.config.id))
+    }
     var appIconMode by remember(context) {
         mutableStateOf(AppIconManager.currentMode(context))
     }
@@ -220,6 +223,17 @@ fun GeneralSettingsScreen(
                         onSelected = { style ->
                             weekViewStyle = style
                             WeekViewPreferences.setStyle(context, style)
+                        }
+                    )
+                    SettingsDivider()
+                    SettingsPeriodDividerRow(
+                        periodCount = state.periods.size,
+                        selected = periodDividerBoundary,
+                        backdrop = backdrop,
+                        config = visualConfig,
+                        onSelected = { boundary ->
+                            periodDividerBoundary = boundary
+                            PeriodDividerPreferences.setBoundary(context, state.config.id, boundary)
                         }
                     )
                     SettingsDivider()
