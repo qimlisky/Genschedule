@@ -132,8 +132,17 @@ class ScheduleViewModel(
         TodayCoursesWidgetProvider.refreshAll(getApplication<Application>())
     }
 
-    fun deleteTodo(todo: TodoEntity) = viewModelScope.launch {
-        runCatching { repository.deleteTodo(todo.id) }
+    fun updateTodo(todo: TodoEntity, title: String, dueDate: LocalDate) = viewModelScope.launch {
+        try {
+            repository.updateTodo(todo.id, title, dueDate)
+        } catch (error: Throwable) {
+            snackbar.value = error.message ?: "待办修改失败，请重试"
+        }
+        rescheduleTodoReminders()
+        TodayCoursesWidgetProvider.refreshAll(getApplication<Application>())
+    }
+
+    fun deleteTodo(todo: TodoEntity) = viewModelScope.launch {        runCatching { repository.deleteTodo(todo.id) }
             .onFailure { Log.w("ScheduleViewModel", "Todo delete failed", it) }
         rescheduleTodoReminders()
         TodayCoursesWidgetProvider.refreshAll(getApplication<Application>())

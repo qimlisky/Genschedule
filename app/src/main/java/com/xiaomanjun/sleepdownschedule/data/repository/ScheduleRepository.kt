@@ -43,6 +43,13 @@ class ScheduleRepository(private val database: AppDatabase) {
         todoDao.updateDone(todoId, done, if (done) System.currentTimeMillis() else null)
     }
 
+    /** 改待办的文字和截止日期；id、创建时间、完成状态保持不动。 */
+    suspend fun updateTodo(todoId: Long, title: String, dueDate: LocalDate) {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty()) { "待办内容不能为空" }
+        todoDao.updateTodo(todoId, cleanTitle.take(200), dueDate.toString())
+    }
+
     suspend fun deleteTodo(todoId: Long) {
         todoDao.deleteTodo(todoId)
     }

@@ -11,9 +11,11 @@ import com.xiaomanjun.sleepdownschedule.model.TodoEntity
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -95,7 +97,7 @@ private enum class TodoGroup(val label: String) {
 
 /**
  * 底部 Dock 的第三页：随手记一条待办，勾掉就收起。
- * 只做最基本的记录/完成/删除与截止日期，不做分类、重复、子任务与课程绑定。
+ * 只做最基本的记录/完成/编辑/删除与截止日期，不做分类、重复、子任务与课程绑定。
  */
 @Composable
 fun TodoScreen(
@@ -106,6 +108,7 @@ fun TodoScreen(
     backdrop: Backdrop? = null,
     onAdd: (String, LocalDate) -> Unit,
     onToggleDone: (TodoEntity, Boolean) -> Unit,
+    onEdit: (TodoEntity, String, LocalDate) -> Unit,
     onDelete: (TodoEntity) -> Unit
 ) {
     val dark = appUsesDarkTheme(config)
@@ -139,6 +142,25 @@ fun TodoScreen(
             dueDate = today
             dueDateFromPicker = false
         }
+    }
+
+    // 长按某一条进入编辑：改文字和截止日期，id / 创建时间 / 完成状态都不动。
+    var editingTodo by remember { mutableStateOf<TodoEntity?>(null) }
+    var editTitle by remember { mutableStateOf("") }
+    var editDue by remember { mutableStateOf(today) }
+    var editDueCustom by remember { mutableStateOf(false) }
+    var showEditPicker by remember { mutableStateOf(false) }
+    val startEdit = { todo: TodoEntity ->
+        editingTodo = todo
+        editTitle = todo.title
+        val parsed = runCatching { LocalDate.parse(todo.dueDate) }.getOrNull()
+        editDue = parsed ?: today
+        editDueCustom = parsed != null && parsed != today &&
+            parsed != today.plusDays(1) && parsed != today.plusDays(2)
+    }
+    val closeEdit = {
+        editingTodo = null
+        showEditPicker = false
     }
 
     Column(
@@ -206,6 +228,7 @@ fun TodoScreen(
                         secondaryColor = secondaryColor,
                         accent = accent,
                         onToggleDone = { onToggleDone(todo, !todo.done) },
+                        onEditRequest = { startEdit(todo) },
                         onDelete = { onDelete(todo) }
                     )
                 }
@@ -239,6 +262,7 @@ fun TodoScreen(
                             secondaryColor = secondaryColor,
                             accent = accent,
                             onToggleDone = { onToggleDone(todo, !todo.done) },
+                            onEditRequest = { startEdit(todo) },
                             onDelete = { onDelete(todo) }
                         )
                     }
@@ -255,6 +279,47 @@ fun TodoScreen(
                 dueDate = picked
                 dueDateFromPicker = true
                 showDatePicker = false
+            }
+        )
+        TodoEditDialog(
+            show = editingTodo != null && !showEditPicker,
+            title = editTitle,
+            onTitleChange = { editTitle = it },
+            dueDate = editDue,
+            today = today,
+            customDueDate = if (editDueCustom) editDue else null,
+            titleColor = titleColor,
+            secondaryColor = secondaryColor,
+            accent = accent,
+            dark = dark,
+            backdrop = backdrop,
+            config = config,
+            onDueDateChange = { picked ->
+                editDue = picked
+                editDueCustom = false
+            },
+            onPickDate = { showEditPicker = true },
+            onDismiss = closeEdit,
+            onConfirm = {
+                val target = editingTodo
+                val text = editTitle.trim()
+                if (target != null && text.isNotEmpty()) {
+                    onEdit(target, text, editDue)
+                    closeEdit()
+                }
+            }
+        )
+        // 编辑里改日期用的是同一个滚轮弹窗；挑日期时先把编辑弹窗让开，免得两层叠在一起。
+        TodoDatePickerDialog(
+            show = showEditPicker,
+            initialDate = editDue,
+            backdrop = backdrop,
+            config = config,
+            onDismiss = { showEditPicker = false },
+            onConfirm = { picked ->
+                editDue = picked
+                editDueCustom = true
+                showEditPicker = false
             }
         )
     }
@@ -453,6 +518,109 @@ private fun TodoDatePickerDialog(
     }
 }
 
+/**
+ * 长按某一条待办后弹出的编辑框：只改文字和截止日期，其余字段原样保留。
+ */
+@Composable
+private fun TodoEditDialog(
+    show: Boolean,
+    title: String,
+    onTitleChange: (String) -> Unit,
+    dueDate: LocalDate,
+    today: LocalDate,
+    customDueDate: LocalDate?,
+    titleColor: Color,
+    secondaryColor: Color,
+    accent: Color,
+    dark: Boolean,
+    backdrop: Backdrop?,
+    config: ScheduleConfigEntity,
+    onDueDateChange: (LocalDate) -> Unit,
+    onPickDate: () -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    SleepDownPickerDialog(
+        show = show,
+        title = "编辑待办",
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        config = config,
+        contentPadding = PaddingValues(SleepDownDesignTokens.QuickSheet.PickerContentPadding)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (dark) Color(0xFF2A2A2E) else Color(0xFFF2F2F5))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            if (title.isEmpty()) {
+                Text(
+                    text = "写点要做什么",
+                    color = secondaryColor.copy(alpha = 0.8f),
+                    fontSize = 15.sp
+                )
+            }
+            BasicTextField(
+                value = title,
+                onValueChange = onTitleChange,
+                textStyle = TextStyle(color = titleColor, fontSize = 15.sp),
+                cursorBrush = SolidColor(accent),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onConfirm() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tomorrow = today.plusDays(1)
+            val dayAfterTomorrow = today.plusDays(2)
+            val quickSelected = customDueDate == null
+            DateChip("今天", quickSelected && dueDate == today, accent, secondaryColor, dark) { onDueDateChange(today) }
+            DateChip("明天", quickSelected && dueDate == tomorrow, accent, secondaryColor, dark) { onDueDateChange(tomorrow) }
+            DateChip("后天", quickSelected && dueDate == dayAfterTomorrow, accent, secondaryColor, dark) {
+                onDueDateChange(dayAfterTomorrow)
+            }
+            val customLabel = customDueDate?.format(MonthDay)
+            DateChip(
+                label = customLabel ?: "选择日期",
+                selected = customLabel != null,
+                accent = accent,
+                secondaryColor = secondaryColor,
+                dark = dark,
+                onClick = onPickDate
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SleepDownDesignTokens.Dialog.ActionSpacing)
+        ) {
+            QuickSheetLiquidAction(
+                label = "取消",
+                enabled = true,
+                backdrop = backdrop,
+                config = config,
+                modifier = Modifier.weight(1f),
+                height = SleepDownDesignTokens.CenteredDialog.ActionHeight,
+                onClick = onDismiss
+            )
+            QuickSheetLiquidAction(
+                label = "保存",
+                enabled = title.isNotBlank(),
+                backdrop = backdrop,
+                config = config,
+                modifier = Modifier.weight(1f),
+                primary = true,
+                height = SleepDownDesignTokens.CenteredDialog.ActionHeight,
+                onClick = onConfirm
+            )
+        }
+    }
+}
+
 @Composable
 private fun DateChip(
     label: String,
@@ -518,13 +686,14 @@ private fun EmptyTodoHint(secondaryColor: Color) {
         Text(text = "还没有待办", color = secondaryColor, fontSize = 15.sp)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "在上面写一条，选个日期就会有提醒",
+            text = "在上面写一条，选个日期就会有提醒；长按某条可以改文字和日期",
             color = secondaryColor.copy(alpha = 0.7f),
             fontSize = 12.sp
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TodoRow(
     todo: TodoEntity,
@@ -534,6 +703,7 @@ private fun TodoRow(
     secondaryColor: Color,
     accent: Color,
     onToggleDone: () -> Unit,
+    onEditRequest: () -> Unit,
     onDelete: () -> Unit
 ) {
     val density = LocalDensity.current
@@ -568,7 +738,8 @@ private fun TodoRow(
             )
             .clip(RoundedCornerShape(18.dp))
             .background(cardColor)
-            .clickable(onClick = onToggleDone)
+            // 单击勾掉/恢复，长按进入编辑；左右拖动仍然是删除。
+            .combinedClickable(onClick = onToggleDone, onLongClick = onEditRequest)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
