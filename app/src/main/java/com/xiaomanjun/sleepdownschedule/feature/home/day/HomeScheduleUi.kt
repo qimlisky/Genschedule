@@ -1088,11 +1088,13 @@ internal fun WallpaperGlassSamplingToneOverlay(
 fun HomeBackdropFallback(noWallpaper: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
+    // 用户自定义的无壁纸底色要在组合期取，不能进 Canvas 的绘制 lambda。
+    val noWallpaperColor = noWallpaperPageBackgroundColor(dark)
 
     Canvas(Modifier.fillMaxSize()) {
         if (noWallpaper) {
             // 无壁纸时背景带一点点灰，深浅色模式都调。整体比上一版略淡一档。
-            drawRect(noWallpaperPageBackgroundColor(dark))
+            drawRect(noWallpaperColor)
             return@Canvas
         }
         drawRect(colors.background)
