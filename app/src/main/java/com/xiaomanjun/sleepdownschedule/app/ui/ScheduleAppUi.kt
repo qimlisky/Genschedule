@@ -8120,7 +8120,7 @@ fun SettingsRootScreen(
             SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
                 top.yukonga.miuix.kmp.preference.ArrowPreference(
                     title = appName,
-                    summary = "开发者：小漫君",
+                    summary = "开发者：qimlisky",
                     startAction = {
                         Image(
                             painter = painterResource(currentIconResId(context, darkTheme)),
