@@ -1928,6 +1928,37 @@ fun WeekDayColumn(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium
                     )
+                    // 右下角的可拖动提示：小箭头 + 当前节数，暗示这张卡能往下拉长。
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 4.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = if (spanCount > 1) "${spanCount}节" else "拖动",
+                            color = ghostForeground.copy(alpha = 0.45f),
+                            fontSize = 9.sp,
+                            maxLines = 1
+                        )
+                        Canvas(Modifier.size(7.dp)) {
+                            val hint = ghostForeground.copy(alpha = 0.45f)
+                            val stroke = 1.2.dp.toPx()
+                            drawLine(
+                                color = hint,
+                                start = Offset(size.width * 0.12f, size.height * 0.30f),
+                                end = Offset(size.width * 0.50f, size.height * 0.74f),
+                                strokeWidth = stroke
+                            )
+                            drawLine(
+                                color = hint,
+                                start = Offset(size.width * 0.88f, size.height * 0.30f),
+                                end = Offset(size.width * 0.50f, size.height * 0.74f),
+                                strokeWidth = stroke
+                            )
+                        }
+                    }
                 }
             }
         }
