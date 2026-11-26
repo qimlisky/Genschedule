@@ -407,6 +407,13 @@ internal fun SinglePillWeekScheduleScreen(
     LaunchedEffect(displayWeek, weekEditMode, state.config.id) {
         emptyCellTarget = null
     }
+    // "已落卡"只是给课程编辑器做背景，编辑器铺开后自动收掉，避免取消编辑时留下一张空卡。
+    LaunchedEffect(emptyCellTarget?.solid) {
+        if (emptyCellTarget?.solid == true) {
+            delay(1600)
+            if (emptyCellTarget?.solid == true) emptyCellTarget = null
+        }
+    }
     val density = LocalDensity.current
     val screenWidth = adaptiveMetrics.screenWidth
     val topSpacerHeight = adaptiveMetrics.weekTopSpacerHeight
@@ -858,7 +865,9 @@ internal fun SinglePillWeekScheduleScreen(
                                 onEmptyCellDismiss = { emptyCellTarget = null },
                                 onEmptyCellAddClick = {
                                     val target = emptyCellTarget
-                                    emptyCellTarget = null
+                                    // 点"+"之后先把这张卡变成有颜色、没内容的正式卡片，
+                                    // 课程编辑器随后覆盖上来，视觉上就是"落卡 → 编辑"两步。
+                                    emptyCellTarget = target?.copy(solid = true)
                                     if (target != null) {
                                         onAddCourseAtEmptyCell(
                                             target.weekday,
@@ -1720,7 +1729,9 @@ private fun renderedWeekSegments(
 data class WeekEmptyCellTarget(
     val weekday: Int,
     val periodIndex: Int,
-    val periodCount: Int = 1
+    val periodCount: Int = 1,
+    /** 已点过"+"、正在等课程编辑器接管：此时画成一张有颜色没内容的正式卡片。 */
+    val solid: Boolean = false
 )
 
 @Composable
@@ -1767,6 +1778,7 @@ fun WeekDayColumn(
     onCancelWeekEditOverlay: () -> Unit = {},
     emptyCellPeriodIndex: Int? = null,
     emptyCellPeriodCount: Int = 1,
+    emptyCellSolid: Boolean = false,
     dividerBoundaryRow: Int = 0,
     emptyCellEnabled: Boolean = false,
     onEmptyCellTap: (periodIndex: Int) -> Unit = {},
@@ -1898,30 +1910,44 @@ fun WeekDayColumn(
                         .height(ghostHeight)
                         .zIndex(30f)
                         .clip(ghostShape)
-                        .background(ghostForeground.copy(alpha = 0.10f))
-                        .border(1.dp, ghostForeground.copy(alpha = 0.32f), ghostShape)
-                        .pointerInput(periodIndex, maxSpan, cardHeight) {
-                            var accumulated = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { accumulated = 0f },
-                                onDragEnd = {},
-                                onDragCancel = {}
-                            ) { change, dragAmount ->
-                                change.consume()
-                                accumulated += dragAmount
-                                val rowHeightPx = cardHeight.toPx().coerceAtLeast(1f)
-                                val next = (1 + (accumulated / rowHeightPx).roundToInt())
-                                    .coerceIn(1, maxSpan)
-                                if (next != currentSpan) onEmptyCellSpanChange(next)
+                        .background(
+                            if (emptyCellSolid) cardColor else ghostForeground.copy(alpha = 0.10f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (emptyCellSolid) cardColor else ghostForeground.copy(alpha = 0.32f),
+                            shape = ghostShape
+                        )
+                        .then(
+                            if (emptyCellSolid) {
+                                Modifier
+                            } else {
+                                Modifier.pointerInput(periodIndex, maxSpan, cardHeight) {
+                                    var accumulated = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { accumulated = 0f },
+                                        onDragEnd = {},
+                                        onDragCancel = {}
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        accumulated += dragAmount
+                                        val rowHeightPx = cardHeight.toPx().coerceAtLeast(1f)
+                                        val next = (1 + (accumulated / rowHeightPx).roundToInt())
+                                            .coerceIn(1, maxSpan)
+                                        if (next != currentSpan) onEmptyCellSpanChange(next)
+                                    }
+                                }
                             }
-                        }
+                        )
                         .clickable(
                             interactionSource = ghostInteraction,
                             indication = null,
+                            enabled = !emptyCellSolid,
                             onClick = onEmptyCellAddClick
                         ),
                     contentAlignment = Alignment.Center
                 ) {
+                    if (!emptyCellSolid) {
                     Text(
                         text = "+",
                         color = ghostForeground.copy(alpha = 0.7f),
@@ -1958,6 +1984,7 @@ fun WeekDayColumn(
                                 strokeWidth = stroke
                             )
                         }
+                    }
                     }
                 }
             }
@@ -2243,6 +2270,7 @@ fun WeekCourseColumnsLayer(
                         onCancelWeekEditOverlay = onCancelWeekEditOverlay,
                         emptyCellPeriodIndex = emptyCellTarget?.takeIf { it.weekday == day }?.periodIndex,
                         emptyCellPeriodCount = emptyCellTarget?.takeIf { it.weekday == day }?.periodCount ?: 1,
+                        emptyCellSolid = emptyCellTarget?.takeIf { it.weekday == day }?.solid == true,
                         emptyCellEnabled = !editMode && !outgoing,
                         onEmptyCellTap = { periodIndex -> onEmptyCellTap(day, periodIndex) },
                         onEmptyCellSpanChange = onEmptyCellSpanChange,
