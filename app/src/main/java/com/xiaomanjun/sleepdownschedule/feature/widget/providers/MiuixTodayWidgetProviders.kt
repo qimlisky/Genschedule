@@ -4,6 +4,7 @@ import com.xiaomanjun.sleepdownschedule.*
 import com.xiaomanjun.sleepdownschedule.feature.widget.*
 import com.xiaomanjun.sleepdownschedule.feature.agent.*
 import com.xiaomanjun.sleepdownschedule.core.identity.currentIconResId
+import com.xiaomanjun.sleepdownschedule.model.TodoEntity
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -37,6 +38,28 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 internal enum class TodayWidgetVariant { LARGE, SQUARE }
+
+/**
+ * 4×2 小组件一行的内容。行数是固定的 4 行，按优先级排：
+ * 今日剩余课程 → 待办 → 明日课程。
+ */
+private sealed interface TodayWidgetEntry {
+    data class Course(val course: CourseEntity, val isTomorrow: Boolean) : TodayWidgetEntry
+    data class Todo(val todo: TodoEntity) : TodayWidgetEntry
+}
+
+private const val TodoIndicatorLight = 0xFF007AFF.toInt()
+private const val TodoIndicatorDark = 0xFF62B5FF.toInt()
+
+/** 待办在时间栏的两行字：上面是截止日期，下面是「截止」或「已逾期」。 */
+private fun todoDeadlineLabels(due: LocalDate?, today: LocalDate): Pair<String, String> = when {
+    due == null -> "待办" to ""
+    due.isBefore(today) -> "逾期" to "${due.monthValue}月${due.dayOfMonth}日"
+    due.isEqual(today) -> "今天" to "截止"
+    due.isEqual(today.plusDays(1)) -> "明天" to "截止"
+    due.isEqual(today.plusDays(2)) -> "后天" to "截止"
+    else -> "${due.monthValue}月${due.dayOfMonth}日" to "截止"
+}
 
 private val widgetWorkMutex = Mutex()
 
@@ -534,6 +557,12 @@ internal object MiuixTodayWidgetRenderer {
         val app = context.applicationContext as CourseScheduleApp
         app.repository.ensureDefaults()
         val state = app.repository.activeSnapshot()
+        // 只有 4×2 那张会混排待办；2×2 还是纯课程。
+        val todos: List<TodoEntity> = if (variant == TodayWidgetVariant.LARGE) {
+            app.repository.undoneTodos()
+        } else {
+            emptyList()
+        }
         ids.forEach { id ->
             val appearanceVariant = variant.appearanceVariant()
             val appearance = app.widgetAppearanceRepository.get(
@@ -542,7 +571,7 @@ internal object MiuixTodayWidgetRenderer {
             )
             val sizes = widgetRenderSizes(manager, id, appearanceVariant)
             val views = sizes.map { size ->
-                size to buildViews(context, state, variant, appearance, size)
+                size to buildViews(context, state, variant, appearance, size, todos)
             }
             val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && views.size > 1) {
                 RemoteViews(views.associate { (size, remote) ->
@@ -560,33 +589,55 @@ internal object MiuixTodayWidgetRenderer {
         state: AppState,
         variant: TodayWidgetVariant,
         appearance: WidgetAppearanceEntity,
-        size: WidgetRenderSize
+        size: WidgetRenderSize,
+        todos: List<TodoEntity> = emptyList()
     ): RemoteViews {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val now = LocalTime.now(zone)
-        val targetDate = if (now >= LocalTime.of(22, 0)) today.plusDays(1) else today
+        // 22 点后按第二天的课表来，和原来一致。
+        val tomorrowMode = now >= LocalTime.of(22, 0)
+        val targetDate = if (tomorrowMode) today.plusDays(1) else today
         val currentWeek = scheduleWeekForDateOrNull(state.config, targetDate)
         val termStatus = scheduleTermStatusLabel(state.config, targetDate)
-        val allCourses = coursesForDate(state, targetDate)
-            .filter { targetDate != today || courseEndTime(it, state.periods)?.isAfter(now) != false }
+        val todayCourses = if (tomorrowMode) {
+            emptyList()
+        } else {
+            coursesForDate(state, today)
+                .filter { courseEndTime(it, state.periods)?.isAfter(now) != false }
+        }
+        val tomorrowCourses = coursesForDate(state, today.plusDays(1))
+        val allCourses = if (tomorrowMode) tomorrowCourses else todayCourses
+        // 4×2 是一张按优先级排的统一列表：今日剩余课程 → 待办 → 明日课程。
+        val entries: List<TodayWidgetEntry> = if (variant == TodayWidgetVariant.LARGE) {
+            buildList<TodayWidgetEntry> {
+                addAll(todayCourses.map { TodayWidgetEntry.Course(it, isTomorrow = false) })
+                todos.forEach { add(TodayWidgetEntry.Todo(it)) }
+                addAll(tomorrowCourses.map { TodayWidgetEntry.Course(it, isTomorrow = true) })
+            }
+        } else {
+            emptyList()
+        }
+        val itemCount = if (variant == TodayWidgetVariant.LARGE) entries.size else allCourses.size
         val metrics = coursesWidgetLayoutMetrics(
             size = size,
             variant = variant,
-            courseCount = allCourses.size,
+            courseCount = itemCount,
             fontScale = context.resources.configuration.fontScale
         )
         val courses = allCourses.take(metrics.maxCourses)
+        val shownEntries = entries.take(metrics.maxCourses)
         val layout = when (variant) {
             TodayWidgetVariant.LARGE -> R.layout.widget_today_courses_miuix_adaptive_v5
             TodayWidgetVariant.SQUARE -> R.layout.widget_today_courses_square_adaptive_v2
         }
         val dark = usesDarkTheme(context, state.config)
+        val cardCount = if (variant == TodayWidgetVariant.LARGE) shownEntries.size else courses.size
         val custom = WidgetBackgroundRenderer.render(
             context = context,
             appearance = appearance,
             size = size,
-            courseCount = courses.size,
+            courseCount = cardCount,
             darkMode = dark,
             coursesMetrics = metrics
         )
@@ -619,7 +670,12 @@ internal object MiuixTodayWidgetRenderer {
                 setViewVisibility(R.id.widget_subtitle, View.GONE)
             }
             setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context))
-            setViewVisibility(R.id.widget_empty, if (courses.isEmpty()) View.VISIBLE else View.GONE)
+            val hasRows = if (variant == TodayWidgetVariant.LARGE) {
+                shownEntries.isNotEmpty()
+            } else {
+                courses.isNotEmpty()
+            }
+            setViewVisibility(R.id.widget_empty, if (hasRows) View.GONE else View.VISIBLE)
             setTextViewText(
                 R.id.widget_empty,
                 termStatus ?: if (targetDate == today) "今天没课了" else "明天没有课"
@@ -628,11 +684,12 @@ internal object MiuixTodayWidgetRenderer {
                 TodayWidgetVariant.LARGE -> {
                     setViewVisibility(
                         R.id.widget_large_courses,
-                        if (courses.isNotEmpty()) View.VISIBLE else View.GONE
+                        if (hasRows) View.VISIBLE else View.GONE
                     )
                     fillLargeCourses(
                         state,
-                        courses,
+                        shownEntries,
+                        today,
                         dark,
                         custom,
                         typography,
@@ -675,7 +732,8 @@ internal object MiuixTodayWidgetRenderer {
 
     private fun RemoteViews.fillLargeCourses(
         state: AppState,
-        courses: List<CourseEntity>,
+        entries: List<TodayWidgetEntry>,
+        today: LocalDate,
         dark: Boolean,
         custom: WidgetBackgroundResult?,
         typography: CoursesWidgetTypography,
@@ -712,16 +770,9 @@ internal object MiuixTodayWidgetRenderer {
         )
         val courseBackground = if (dark) R.drawable.widget_course_background_dark else R.drawable.widget_course_background
         rows.indices.forEach { index ->
-            val course = courses.getOrNull(index)
-            setViewVisibility(
-                rows[index],
-                when {
-                    course != null -> View.VISIBLE
-                    courses.isNotEmpty() -> View.GONE
-                    else -> View.GONE
-                }
-            )
-            if (course != null) {
+            val entry = entries.getOrNull(index)
+            setViewVisibility(rows[index], if (entry != null) View.VISIBLE else View.GONE)
+            if (entry != null) {
                 applyWidgetCourseCardBackground(
                     rowId = rows[index],
                     backgroundId = backgrounds[index],
@@ -729,20 +780,39 @@ internal object MiuixTodayWidgetRenderer {
                     cardIndex = index,
                     defaultBackground = courseBackground
                 )
-                setTextViewText(starts[index], courseStartTime(course, state.periods)?.format(timeFormatter).orEmpty())
-                setTextViewText(ends[index], courseEndTime(course, state.periods)?.format(timeFormatter).orEmpty())
-                setTextViewText(names[index], course.name)
-                setTextViewText(details[index], widgetCourseDetail(course))
+                when (entry) {
+                    is TodayWidgetEntry.Course -> {
+                        val course = entry.course
+                        setTextViewText(starts[index], courseStartTime(course, state.periods)?.format(timeFormatter).orEmpty())
+                        // 明日课程在时间栏第二行标一下「明日」，免得和今天的课看混。
+                        setTextViewText(
+                            ends[index],
+                            if (entry.isTomorrow) "明日"
+                            else courseEndTime(course, state.periods)?.format(timeFormatter).orEmpty()
+                        )
+                        setTextViewText(names[index], course.name)
+                        setTextViewText(details[index], widgetCourseDetail(course))
+                        setInt(
+                            indicators[index],
+                            "setColorFilter",
+                            WidgetCourseColors.color(state.config, course, courseColorAssignments)
+                        )
+                    }
+                    is TodayWidgetEntry.Todo -> {
+                        val due = runCatching { LocalDate.parse(entry.todo.dueDate) }.getOrNull()
+                        val (deadline, suffix) = todoDeadlineLabels(due, today)
+                        setTextViewText(starts[index], deadline)
+                        setTextViewText(ends[index], suffix)
+                        setTextViewText(names[index], entry.todo.title)
+                        setTextViewText(details[index], "")
+                        setInt(indicators[index], "setColorFilter", if (dark) TodoIndicatorDark else TodoIndicatorLight)
+                    }
+                }
                 setWidgetTextSize(starts[index], typography.timeSp)
                 setWidgetTextSize(ends[index], typography.timeSp)
                 setWidgetTextSize(names[index], typography.courseNameSp)
                 setWidgetTextSize(details[index], typography.courseDetailSp)
                 setWidgetIndicatorHeight(indicators[index], metrics.indicatorHeightDp)
-                setInt(
-                    indicators[index],
-                    "setColorFilter",
-                    WidgetCourseColors.color(state.config, course, courseColorAssignments)
-                )
                 val primary = custom?.content?.getOrNull(index) ?: custom?.header
                 val secondary = custom?.contentSecondary?.getOrNull(index) ?: custom?.headerSecondary
                 setTextColor(starts[index], primary ?: if (dark) Color.argb(210, 255, 255, 255) else Color.argb(180, 17, 17, 17))

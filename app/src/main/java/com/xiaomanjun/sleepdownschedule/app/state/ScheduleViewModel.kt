@@ -122,18 +122,21 @@ class ScheduleViewModel(
             snackbar.value = error.message ?: "待办添加失败，请重试"
         }
         rescheduleTodoReminders()
+        TodayCoursesWidgetProvider.refreshAll(getApplication<Application>())
     }
 
     fun setTodoDone(todo: TodoEntity, done: Boolean) = viewModelScope.launch {
         runCatching { repository.setTodoDone(todo.id, done) }
             .onFailure { Log.w("ScheduleViewModel", "Todo update failed", it) }
         rescheduleTodoReminders()
+        TodayCoursesWidgetProvider.refreshAll(getApplication<Application>())
     }
 
     fun deleteTodo(todo: TodoEntity) = viewModelScope.launch {
         runCatching { repository.deleteTodo(todo.id) }
             .onFailure { Log.w("ScheduleViewModel", "Todo delete failed", it) }
         rescheduleTodoReminders()
+        TodayCoursesWidgetProvider.refreshAll(getApplication<Application>())
     }
 
     private suspend fun rescheduleTodoReminders() {
