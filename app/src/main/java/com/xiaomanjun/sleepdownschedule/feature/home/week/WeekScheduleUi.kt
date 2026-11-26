@@ -2,7 +2,7 @@ package com.xiaomanjun.sleepdownschedule.feature.home.week
 
 import com.xiaomanjun.sleepdownschedule.domain.schedule.courseNeedsSupplementaryWeekRow
 
-import com.xiaomanjun.sleepdownschedule.core.ui.designsystem.drawContinuousRoundRect
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import com.xiaomanjun.sleepdownschedule.app.ui.*
 import com.xiaomanjun.sleepdownschedule.app.startup.*
@@ -1579,48 +1579,16 @@ private fun WeekdayHeaderLabels(
         weekdays.forEachIndexed { index, day ->
             val date = weekStart.plusDays((day - 1).toLong())
             val isToday = date == today
-            val extendsToHeaderEnd = isToday && index == weekdays.lastIndex
-            val indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+            val indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
             val lightweightToday = isToday && todayStyle == WeekdayTodayStyle.LIGHTWEIGHT
             val showTodayCapsule = lightweightToday && backdrop != null && config != null
+            // 普通模式下的"今天"改成贴着两行文字的小胶囊：格子窄（手机 7 列约 46dp）时
+            // 不再被拉成铺满整格的大椭圆，也不再去挤左右邻列。
+            val todayPill = isToday && todayStyle == WeekdayTodayStyle.PILL && !showTodayCapsule
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxSize()
-                    .then(
-                        if (isToday && todayStyle == WeekdayTodayStyle.PILL) Modifier
-                            .drawWithContent {
-                                val horizontalInset = 1.dp.toPx()
-                                val verticalInset = 2.dp.toPx()
-                                // The last visible day has a small trailing gutter so its pill can
-                                // reach the outer header edge. Keep that extra width centered on
-                                // the day cell; extending only to the right makes Friday/Sunday
-                                // look visibly off-center when weekends are hidden or shown.
-                                val edgeExtension = if (extendsToHeaderEnd) {
-                                    endPadding.toPx() + horizontalInset
-                                } else {
-                                    0f
-                                }
-                                drawContinuousRoundRect(
-                                    color = indicatorColor,
-                                    topLeft = Offset(
-                                        horizontalInset - edgeExtension,
-                                        verticalInset
-                                    ),
-                                    size = Size(
-                                        width = (size.width - horizontalInset * 2f + edgeExtension * 2f)
-                                            .coerceAtLeast(0f),
-                                        height = (size.height - verticalInset * 2f).coerceAtLeast(0f)
-                                    ),
-                                    cornerRadius = CornerRadius(
-                                        x = (size.height - verticalInset * 2f).coerceAtLeast(0f) / 2f,
-                                        y = (size.height - verticalInset * 2f).coerceAtLeast(0f) / 2f
-                                    )
-                                )
-                                drawContent()
-                            }
-                        else Modifier
-                    ),
+                    .fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 // Today in boundless mode: a blue glass capsule sits BEHIND the text as an outer
@@ -1637,7 +1605,16 @@ private fun WeekdayHeaderLabels(
                     ) {}
                 }
                 Column(
-                    modifier = Modifier.padding(vertical = 2.dp, horizontal = 1.dp),
+                    modifier = Modifier
+                        .then(
+                            if (todayPill) {
+                                Modifier
+                                    .background(indicatorColor, RoundedCornerShape(percent = 50))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            } else {
+                                Modifier.padding(vertical = 2.dp, horizontal = 1.dp)
+                            }
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
