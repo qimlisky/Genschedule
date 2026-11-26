@@ -118,9 +118,7 @@ internal fun coursesWidgetLayoutMetrics(
     val availableHeightDp = (
         size.heightDp - verticalPaddingDp * 2 - headerHeightDp - courseTopMarginDp
     ).coerceAtLeast(MinimumCourseRowHeightDp)
-    // 4×2 就是 2 行正文：桌面实际给的高度往往比 appwidget-provider 里的 minHeight 大，
-    // 交给高度自己算会多排出一行，看起来变成 4×3，和应用里的 4×2 预览也对不上。
-    val maximumRows = 2
+    val maximumRows = if (isSquare) 2 else 4
     val comfortableRows = floor(
         (availableHeightDp + groupGapDp).toFloat() /
             (ComfortableCourseRowHeightDp + groupGapDp).toFloat()
