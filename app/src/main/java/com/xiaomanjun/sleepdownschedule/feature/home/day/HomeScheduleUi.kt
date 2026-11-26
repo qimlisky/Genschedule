@@ -514,12 +514,15 @@ fun HomeDateTitle(
             when {
                 beforeScheduleTerm -> "当前暂未开学"
                 afterScheduleTerm -> "学期已结束"
-                showReturnToCurrentWeekHint -> "点击此处回到本周"
+                // 翻到别的周时，把「第N周」也带上，避免只看到一句提示不知道现在在第几周。
+                showReturnToCurrentWeekHint -> "第${displayWeek}周（点击此处回到本周）"
                 else -> "第${displayWeek}周"
             },
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 16.sp,
-                lineHeight = 18.sp
+                // 提示态多了「（点击此处回到本周）」后半句，顶栏左侧宽度只有
+                // 屏宽减去右侧按钮区，按原字号会顶到边界，这里只给提示态收一档字号。
+                fontSize = if (showReturnToCurrentWeekHint) 13.sp else 16.sp,
+                lineHeight = if (showReturnToCurrentWeekHint) 15.sp else 18.sp
             ),
             fontWeight = FontWeight.Medium,
             color = color.copy(alpha = 0.68f),
@@ -655,6 +658,7 @@ internal fun HomeScreen(
     mode: HomeMode,
     dayViewMode: DayViewMode,
     weekViewStyle: WeekViewStyle = WeekViewStyle.NORMAL,
+    periodDividerBoundary: Int = 0,
     adaptiveMetrics: HomeAdaptiveMetrics,
     weekCardHeight: Dp,
     displayWeek: Int,
@@ -678,6 +682,8 @@ internal fun HomeScreen(
     conflictFocusCourseKey: String? = null,
     onResolveCourseConflict: (CourseEntity, CourseEntity, Int) -> Unit = { _, _, _ -> },
     onDeleteCourseSingleWeek: (CourseEntity, Int) -> Unit = { _, _ -> },
+    onAddCourseAtEmptyCell: (weekday: Int, periodIndex: Int, periodCount: Int) -> Unit =
+        { _, _, _ -> },
     onScheduleLongPress: () -> Unit = {},
     weekEditInteractionEnabled: Boolean = true,
     courseGlassOcclusionPhase: CourseGlassOcclusionPhase = CourseGlassOcclusionPhase.Live,
@@ -812,6 +818,7 @@ internal fun HomeScreen(
                             onSwipeWeek = onSwipeWeek,
                             onContentUnderTopBarChange = onContentUnderTopBarChange,
                             style = weekViewStyle,
+                            periodDividerBoundary = periodDividerBoundary,
                             weekEditMode = weekEditMode,
                             onEnterWeekEditMode = { weekEditMode = true },
                             onUpdateCourseSingleWeek = onUpdateCourseSingleWeek,
@@ -821,6 +828,7 @@ internal fun HomeScreen(
                             onDeleteCourseSingleWeek = { course, week ->
                                 pendingSingleWeekDelete = course to week
                             },
+                            onAddCourseAtEmptyCell = onAddCourseAtEmptyCell,
                             onCourseClick = { course, week, sourceBounds ->
                                 onCourseClick(course, week, sourceBounds)
                             }
@@ -1083,8 +1091,8 @@ fun HomeBackdropFallback(noWallpaper: Boolean = true) {
 
     Canvas(Modifier.fillMaxSize()) {
         if (noWallpaper) {
-            // 无壁纸时背景带一点点灰，深浅色模式都调
-            drawRect(if (dark) ComposeColor(0xFF18181C) else ComposeColor(0xFFcdd7e9))
+            // 无壁纸时背景带一点点灰，深浅色模式都调。整体比上一版略淡一档。
+            drawRect(homeNoWallpaperBackgroundColor(dark))
             return@Canvas
         }
         drawRect(colors.background)

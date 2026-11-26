@@ -22,6 +22,11 @@ object SleepDownRemoteConfig {
     private const val ShownNoticesKey = "shown_notice_ids_v1"
     private const val AcceptedPrivacyKey = "accepted_privacy_version"
     private const val AcceptedTermsKey = "accepted_terms_version"
+    /**
+     * 远端公告弹窗开关。首次启动时那个「加群」提示就是后端下发的 dialog 公告，
+     * 这个 fork 用不到上游的社群推广，所以默认关掉；需要恢复时改成 true 即可。
+     */
+    private const val ShowRemoteNoticeDialogs = false
 
     private val initialized = AtomicBoolean(false)
     private val refreshInProgress = AtomicBoolean(false)
@@ -156,10 +161,14 @@ object SleepDownRemoteConfig {
         }
         val shown = prefs.getStringSet(ShownNoticesKey, emptySet()).orEmpty()
         val now = estimatedServerTimeSeconds()
-        val notice = bootstrap.notices.firstOrNull { item ->
-            item.enabled && item.startAt <= now && (item.endAt == null || item.endAt > now) &&
-                if (item.displayMode == "dialog") item.id !in dialogNoticesShownThisProcess
-                else item.id.toString() !in shown
+        val notice = if (ShowRemoteNoticeDialogs) {
+            bootstrap.notices.firstOrNull { item ->
+                item.enabled && item.startAt <= now && (item.endAt == null || item.endAt > now) &&
+                    if (item.displayMode == "dialog") item.id !in dialogNoticesShownThisProcess
+                    else item.id.toString() !in shown
+            }
+        } else {
+            null
         }
         mutableExperience.value = RemoteExperienceState(agreement, notice)
     }

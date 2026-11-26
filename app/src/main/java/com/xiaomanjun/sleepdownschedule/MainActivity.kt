@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.core.view.WindowCompat
@@ -33,17 +34,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.xiaomanjun.sleepdownschedule.core.identity.AppIconManager
+import com.xiaomanjun.sleepdownschedule.feature.todo.TodoReminder
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
     private val pendingExternalIcsUri = MutableStateFlow<Uri?>(null)
     private val pendingExternalIcsUriFlow = pendingExternalIcsUri.asStateFlow()
+    private val pendingOpenTodo = MutableStateFlow(false)
     private val startupContentReady = AtomicBoolean(false)
     private var startupPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         acceptExternalIcsIntent(intent)
+        acceptOpenTodoIntent(intent)
         WindowCompat.setDecorFitsSystemWindows(window, true)
         val contentRoot = findViewById<View>(android.R.id.content)
         startupPreDrawListener = ViewTreeObserver.OnPreDrawListener {
@@ -66,6 +70,7 @@ class MainActivity : ComponentActivity() {
             )
             val config by viewModel.themeConfig.collectAsStateWithLifecycle()
             val externalIcsUri by pendingExternalIcsUriFlow.collectAsStateWithLifecycle()
+            val openTodo by pendingOpenTodo.collectAsStateWithLifecycle()
             CourseScheduleTheme(config = config) {
                 CourseScheduleAppUi(
                     viewModel = viewModel,
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     onExternalIcsConsumed = { consumed ->
                         pendingExternalIcsUri.compareAndSet(consumed, null)
                     },
+                    openTodoRequest = openTodo,
                     onStartupContentReady = {
                         if (startupContentReady.compareAndSet(false, true)) {
                             contentRoot.postInvalidateOnAnimation()
@@ -98,6 +104,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         acceptExternalIcsIntent(intent)
+        acceptOpenTodoIntent(intent)
+    }
+
+    private fun acceptOpenTodoIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(TodoReminder.EXTRA_OPEN_TODO, false) == true) {
+            pendingOpenTodo.value = true
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -216,11 +229,14 @@ private fun android.view.Window.makeSystemBarsTransparent() {
 }
 
 internal fun android.view.Window.applyAppThemeSurface(darkTheme: Boolean) {
-    val backgroundColor = if (darkTheme) {
-        android.graphics.Color.BLACK
-    } else {
-        android.graphics.Color.rgb(0xCD, 0xD7, 0xE9)
-    }
-    setBackgroundDrawable(android.graphics.drawable.ColorDrawable(backgroundColor))
-    decorView.setBackgroundColor(backgroundColor)
+    applyWindowSurface(appThemeWindowBackgroundColor(darkTheme).toArgb())
+}
+
+/**
+ * 内容区画不到的那一条（状态栏下面、导航手势条处）露出来的就是窗口底色。
+ * 页面切换时由页面把当前底色推过来，别让这条比页面更蓝或更黑。
+ */
+internal fun android.view.Window.applyWindowSurface(colorArgb: Int) {
+    setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colorArgb))
+    decorView.setBackgroundColor(colorArgb)
 }

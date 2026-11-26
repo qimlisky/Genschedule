@@ -1,6 +1,7 @@
 package com.xiaomanjun.sleepdownschedule
 
 import com.xiaomanjun.sleepdownschedule.feature.reminder.NotificationScheduler
+import com.xiaomanjun.sleepdownschedule.feature.todo.TodoReminder
 
 import android.app.AlarmManager
 import android.content.BroadcastReceiver
@@ -39,6 +40,8 @@ class CourseBootReceiver : BroadcastReceiver() {
                     snapshot.periods,
                     forceReschedule = true
                 )
+                // 待办用的是一套独立闹钟，重启/换机时间/时区变化后同样需要整体重建。
+                TodoReminder.reschedule(context, app.repository.undoneTodos())
             } finally {
                 pending.finish()
             }

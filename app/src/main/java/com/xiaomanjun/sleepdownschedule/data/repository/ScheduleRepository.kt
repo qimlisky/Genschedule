@@ -2,6 +2,7 @@ package com.xiaomanjun.sleepdownschedule.data.repository
 
 import com.xiaomanjun.sleepdownschedule.*
 import com.xiaomanjun.sleepdownschedule.feature.agent.*
+import com.xiaomanjun.sleepdownschedule.model.TodoEntity
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 
 private data class MultiScheduleSnapshot(
     val courses: List<CourseEntity>,
@@ -24,6 +26,30 @@ class ScheduleRepository(private val database: AppDatabase) {
     private val configDao = database.configDao()
     private val profileDao = database.scheduleProfileDao()
     private val periodSchemeDao = database.periodSchemeDao()
+    private val todoDao = database.todoDao()
+
+    /** 待办列表。未完成在前，按截止日期升序。 */
+    val todos: Flow<List<TodoEntity>> = todoDao.observeTodos()
+
+    suspend fun addTodo(title: String, dueDate: LocalDate): Long {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty()) { "待办内容不能为空" }
+        return todoDao.insertTodo(
+            TodoEntity(title = cleanTitle.take(200), dueDate = dueDate.toString())
+        )
+    }
+
+    suspend fun setTodoDone(todoId: Long, done: Boolean) {
+        todoDao.updateDone(todoId, done, if (done) System.currentTimeMillis() else null)
+    }
+
+    suspend fun deleteTodo(todoId: Long) {
+        todoDao.deleteTodo(todoId)
+    }
+
+    suspend fun undoneTodos(): List<TodoEntity> = todoDao.getUndoneTodos()
+
+    suspend fun todoById(todoId: Long): TodoEntity? = todoDao.getTodo(todoId)
 
     suspend fun switchPeriodScheme(scheduleId: Int, schemeId: Long) = database.withTransaction {
         val schemes = periodSchemeDao.getSchemes(scheduleId)

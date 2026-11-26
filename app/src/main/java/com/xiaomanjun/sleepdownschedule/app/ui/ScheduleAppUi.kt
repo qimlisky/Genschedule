@@ -19,6 +19,7 @@ import com.xiaomanjun.sleepdownschedule.feature.home.*
 import com.xiaomanjun.sleepdownschedule.feature.home.day.*
 import com.xiaomanjun.sleepdownschedule.feature.home.week.*
 import com.xiaomanjun.sleepdownschedule.feature.home.overlay.*
+import com.xiaomanjun.sleepdownschedule.feature.todo.TodoScreen
 
 import com.xiaomanjun.sleepdownschedule.app.config.SleepDownRemoteConfig
 import com.xiaomanjun.sleepdownschedule.core.performance.*
@@ -427,6 +428,7 @@ private fun android.view.Window.setStatusBarDarkIcons(darkIcons: Boolean) {
 
 sealed interface Screen {
     data object Home : Screen
+    data object Todo : Screen
     data object Config : Screen
 }
 
@@ -557,7 +559,8 @@ internal val HomeHeaderGlassBlur = 2.dp
 internal val HomeHeaderGlassLensHeight = 12.dp
 internal val HomeHeaderGlassLensAmount = 24.dp
 internal val HomeLightGlassSurfaceColor = ComposeColor(0xFFF2F4F8)
-internal val HomeLightGlassGradientColor = ComposeColor(0xFFF7F8FB)
+// 顶部玻璃渐变的底色，比上一版再淡一档，避免顶部比课程表背景更“实”。
+internal val HomeLightGlassGradientColor = ComposeColor(0xFFFAFBFD)
 internal val HomeLightGlassAccentColor = ComposeColor(0xFF0A84FF)
 internal val HomeLightGlassSelectedAccentColor = ComposeColor(0xFF006FD6)
 internal const val HomeLightGlassChromeTintAlpha = 0.54f
@@ -587,7 +590,7 @@ sealed interface HomeDialog {
     data class ConfirmImport(val draft: ImportDraft, val returnDialog: HomeDialog? = ImportSchedule) : HomeDialog
     data class EditWallpaper(val uri: Uri, val entrySnapshot: Bitmap?) : HomeDialog
     data class EditCourse(val course: CourseEntity?, val targetWeek: Int? = null,
-        val copyDraft: CourseEntity? = null) : HomeDialog
+        val copyDraft: CourseEntity? = null, val seed: CourseEditorSeed? = null) : HomeDialog
     data class ApplyCourseEdit(val original: CourseEntity, val edited: CourseEntity, val targetWeek: Int) : HomeDialog
     data class ConfirmCourseConflicts(
         val original: CourseEntity,
@@ -616,11 +619,13 @@ fun CourseScheduleAppUi(
     viewModel: ScheduleViewModel,
     externalIcsUri: Uri? = null,
     onExternalIcsConsumed: (Uri) -> Unit = {},
+    openTodoRequest: Boolean = false,
     onStartupContentReady: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val allSchedulesState by viewModel.allSchedulesState.collectAsStateWithLifecycle()
     val message by viewModel.snackbar.collectAsStateWithLifecycle()
+    val todos by viewModel.todos.collectAsStateWithLifecycle()
     val pickerState = rememberSchedulePickerState()
     var previewScheduleId by remember { mutableStateOf<Int?>(null) }
     var pendingPickerEditorScheduleId by remember { mutableStateOf<Int?>(null) }
@@ -689,6 +694,11 @@ fun CourseScheduleAppUi(
     var cacheHydrationJob by remember { mutableStateOf<Job?>(null) }
     var entryPrewarmJob by remember { mutableStateOf<Job?>(null) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    // 从「待办提醒」通知点进来时直接落到待办页；普通启动不受影响。
+    LaunchedEffect(openTodoRequest) {
+        if (openTodoRequest) screen = Screen.Todo
+    }
+    BackHandler(enabled = screen is Screen.Todo) { screen = Screen.Home }
     var settingsExitInterceptionRequired by remember { mutableStateOf(false) }
     var settingsExitRequest by remember { mutableIntStateOf(0) }
     var pendingSettingsExitAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -913,6 +923,10 @@ fun CourseScheduleAppUi(
     var weekViewStyle by remember(screen, context) {
         mutableStateOf(WeekViewPreferences.style(context))
     }
+    // 分割线是纯展示偏好，存在 SharedPreferences 里；离开设置页回到首页时会重新读取。
+    val periodDividerBoundary = remember(screen, context, state.config.id) {
+        PeriodDividerPreferences.boundary(context, state.config.id)
+    }
     val remoteExperience by SleepDownRemoteConfig.experience.collectAsStateWithLifecycle()
     val remoteConfigState by SleepDownRemoteConfig.state.collectAsStateWithLifecycle()
     fun requestSettingsExit(action: () -> Unit) {
@@ -1053,23 +1067,23 @@ fun CourseScheduleAppUi(
         ActivityResultContracts.StartActivityForResult()
     ) {
         val apk = automaticDownloadedUpdate
-        if (apk != null && GiteeAppUpdater.canRequestPackageInstalls(context)) {
-            runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+        if (apk != null && SleepDownUpdater.canRequestPackageInstalls(context)) {
+            runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                 .onFailure { automaticUpdateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
         }
     }
-    fun downloadAutomaticUpdate(release: GiteeReleaseInfo) {
+    fun downloadAutomaticUpdate(release: AppReleaseInfo) {
         if (release.apkUrl == null) {
             automaticUpdateDialog = SettingsUpdateDialog.NoApk(release)
             return
         }
         automaticUpdateDialog = SettingsUpdateDialog.Downloading(release)
         appScope.launch {
-            GiteeAppUpdater.downloadApk(context, release).fold(
+            SleepDownUpdater.downloadApk(context, release).fold(
                 onSuccess = { apk ->
                     automaticDownloadedUpdate = apk
-                    if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
-                        runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+                    if (SleepDownUpdater.canRequestPackageInstalls(context)) {
+                        runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                             .onSuccess { automaticUpdateDialog = null }
                             .onFailure { automaticUpdateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
                     } else {
@@ -1083,12 +1097,12 @@ fun CourseScheduleAppUi(
     LaunchedEffect(state.loaded, state.config.autoCheckUpdates, currentVersionName) {
         if (!state.loaded) return@LaunchedEffect
         if (!AppDistribution.supportsSelfUpdate) return@LaunchedEffect
-        GiteeAppUpdater.restoreCachedStatus(context, currentVersionName)
-        if (!state.config.autoCheckUpdates || !GiteeAppUpdater.shouldRunDailyCheck(context)) return@LaunchedEffect
-        GiteeAppUpdater.markDailyCheckStarted(context)
-        GiteeAppUpdater.checkForUpdate(context, currentVersionName).onSuccess { result ->
-            GiteeAppUpdater.recordCheckResult(context, result)
-            if (result is GiteeUpdateCheckResult.UpdateAvailable) {
+        SleepDownUpdater.restoreCachedStatus(context, currentVersionName)
+        if (!state.config.autoCheckUpdates || !SleepDownUpdater.shouldRunDailyCheck(context)) return@LaunchedEffect
+        SleepDownUpdater.markDailyCheckStarted(context)
+        SleepDownUpdater.checkForUpdate(context, currentVersionName).onSuccess { result ->
+            SleepDownUpdater.recordCheckResult(context, result)
+            if (result is UpdateCheckResult.UpdateAvailable) {
                 automaticUpdateDialog = SettingsUpdateDialog.Available(result.release)
             }
         }
@@ -1125,6 +1139,16 @@ fun CourseScheduleAppUi(
         window.setStatusBarDarkIcons(
             darkIcons = if (screen is Screen.Home) homeStatusBarDarkIcons else !appDarkTheme
         )
+    }
+    // 状态栏那一条露的是窗口底色（内容区画不到那里），所以它得跟着当前页面走：
+    // 课程/待办用课表底色，设置页用设置页底色，否则会出现一条比页面更蓝的带子。
+    val windowSurfaceColor = when (screen) {
+        Screen.Home, Screen.Todo -> homeNoWallpaperBackgroundColor(appDarkTheme)
+        Screen.Config -> settingsPageBackground(state.config)
+        else -> appThemeWindowBackgroundColor(appDarkTheme)
+    }
+    LaunchedEffect(windowSurfaceColor, context) {
+        context.findActivity()?.window?.applyWindowSurface(windowSurfaceColor.toArgb())
     }
     val expectedWallpaperRenderKey = homeWallpaperRenderKey(
         visualState.config,
@@ -2490,7 +2514,7 @@ fun CourseScheduleAppUi(
             containerColor = ComposeColor.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                if (screen !is Screen.Config) TopBarEntranceContainer(
+                if (screen is Screen.Home) TopBarEntranceContainer(
                     phase = startupPhase,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2633,6 +2657,8 @@ fun CourseScheduleAppUi(
                         }
                     } else if (screen is Screen.Config) {
                         Box(Modifier.fillMaxSize().background(settingsPageBackground(settingsVisualConfig(state.config))))
+                    } else if (screen is Screen.Todo) {
+                        Box(Modifier.fillMaxSize().background(settingsPageBackground(settingsVisualConfig(state.config))))
                     } else {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     }
@@ -2676,6 +2702,7 @@ fun CourseScheduleAppUi(
                                      mode = homeMode,
                                      dayViewMode = dayViewMode,
                                      weekViewStyle = weekViewStyle,
+                                     periodDividerBoundary = periodDividerBoundary,
                                      adaptiveMetrics = homeAdaptiveMetrics,
                                     weekCardHeight = weekCardHeight.dp,
                                     displayWeek = homeDisplayWeek,
@@ -2824,6 +2851,17 @@ fun CourseScheduleAppUi(
                                          pendingCourseGroupDelete = emptyList()
                                          homeDialog = HomeDialog.ApplyCourseDelete(course, week)
                                      },
+                                      onAddCourseAtEmptyCell = { weekday, periodIndex, periodCount ->
+                                          homeDialog = HomeDialog.EditCourse(
+                                              course = null,
+                                              targetWeek = homeDisplayWeek,
+                                              seed = CourseEditorSeed(
+                                                  weekday = weekday,
+                                                  periodStart = periodIndex,
+                                                  periodEnd = periodIndex + periodCount - 1
+                                              )
+                                          )
+                                      },
                                       weekEditInteractionEnabled = pickerState.phase is CustomizeUiState.Home,
                                       courseGlassOcclusionPhase = effectiveCourseGlassOcclusionPhase,
                                       courseGlassRestoredGroupKeys = courseGlassRestoredGroupKeys,
@@ -2836,6 +2874,17 @@ fun CourseScheduleAppUi(
                                             prewarmCurrentScheduleSnapshot()
                                         }
                                     }
+                                )
+                            }
+                            Screen.Todo -> Box(Modifier.fillMaxSize()) {
+                                TodoScreen(
+                                    todos = todos,
+                                    config = state.config,
+                                    bottomPadding = DockScrollPadding,
+                                    backdrop = centeredDialogSceneBackdrop,
+                                    onAdd = { title, dueDate -> viewModel.addTodo(title, dueDate) },
+                                    onToggleDone = { todo, done -> viewModel.setTodoDone(todo, done) },
+                                    onDelete = { todo -> viewModel.deleteTodo(todo) }
                                 )
                             }
                             Screen.Config -> Box(Modifier.fillMaxSize()) {
@@ -2883,7 +2932,7 @@ fun CourseScheduleAppUi(
                 showScheduleEntryPill = false
                 if (pickerState.phase is CustomizeUiState.ShowingEntryButton) pickerState.phase = CustomizeUiState.Home
             }
-            if (screen is Screen.Home || screen is Screen.Config) {
+            if (screen is Screen.Home || screen is Screen.Todo || screen is Screen.Config) {
                 DockEntranceContainer(
                     phase = startupPhase,
                     modifier = Modifier
@@ -2895,6 +2944,7 @@ fun CourseScheduleAppUi(
                         backdrop = chromeBackdrop,
                         config = if (screen is Screen.Home) visualState.config else state.config,
                         onHome = { requestSettingsExit { screen = Screen.Home } },
+                        onTodo = { requestSettingsExit { screen = Screen.Todo } },
                         onConfig = {
                             screen = Screen.Config
                         }
@@ -3984,6 +4034,7 @@ fun CourseScheduleAppUi(
                                 state = state,
                                 initialCourse = dialog.course,
                                 copyDraft = dialog.copyDraft,
+                                newCourseSeed = dialog.seed,
                                 onCancel = { dismissHomeDialog() },
                                 onSaveCourses = if (dialog.copyDraft != null) { courses ->
                                     viewModel.addCourses(courses.map { it.copy(id = 0, scheduleId = dialog.copyDraft.scheduleId) })
@@ -4151,12 +4202,12 @@ fun CourseScheduleAppUi(
             onRetry = {
                 automaticUpdateDialog = SettingsUpdateDialog.Checking
                 appScope.launch {
-                    automaticUpdateDialog = GiteeAppUpdater.checkForUpdate(context, currentVersionName).fold(
+                    automaticUpdateDialog = SleepDownUpdater.checkForUpdate(context, currentVersionName).fold(
                         onSuccess = { result ->
-                            GiteeAppUpdater.recordCheckResult(context, result)
+                            SleepDownUpdater.recordCheckResult(context, result)
                             when (result) {
-                                is GiteeUpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
-                                is GiteeUpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
+                                is UpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
+                                is UpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
                             }
                         },
                         onFailure = { SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
@@ -4172,7 +4223,7 @@ fun CourseScheduleAppUi(
                 screen = Screen.Config
             },
             onRequestInstallPermission = {
-                automaticInstallPermissionLauncher.launch(GiteeAppUpdater.unknownSourcesSettingsIntent(context))
+                automaticInstallPermissionLauncher.launch(SleepDownUpdater.unknownSourcesSettingsIntent(context))
             }
         )
 
@@ -4203,6 +4254,12 @@ private fun HomeBackgroundZoomLayer(
 }
 
 internal val HomeTopOverlayHeight = 178.dp
+
+/**
+ * 顶部渐变模糊带相对覆盖区的比例。1f = 和 [HomeTopOverlayHeight] 等高，
+ * 调小这条带子就矮一截；周视图/无界周视图/日视图三种调用共用这一个值。
+ */
+private const val HomeTopGradientBandScale = 0.86f
 private val DetailTopBarHeight = SleepDownDesignTokens.SecondaryPage.CompactTopBarHeight
 private val DetailTopOverlayExtra = SleepDownDesignTokens.SecondaryPage.TopOverlayExtra
 private val DetailContentTopGap = SleepDownDesignTokens.SecondaryPage.ContentTopGap
@@ -4344,6 +4401,7 @@ private fun rootTopBarLayoutHeight(
             }
         }
         Screen.Config -> detailTopOverlayHeight()
+        Screen.Todo -> detailTopOverlayHeight()
     }
 }
 
@@ -4532,13 +4590,16 @@ fun HomeTopGradientBlur(
     modifier: Modifier = Modifier,
     height: Dp = HomeTopOverlayHeight
 ) {
+    // 顶部模糊带的实际高度只取覆盖区的一部分：给满高会像一层灰雾压到表头下面，
+    // 调这一个系数就能整体收放这条带子（周视图/无界/日视图三种高度共用）。
+    val bandHeight = height * HomeTopGradientBandScale
     val lightGlass = glassUsesLightStyle(config)
-    val tintColor = if (lightGlass) HomeLightGlassGradientColor else ComposeColor(0xFF111111)
+    val tintColor = if (lightGlass) HomeLightGlassGradientColor else ComposeColor(0xFF161616)
     Box(modifier = modifier) {
         ProgressiveBackdropBlur(
             backdrop = backdrop,
             tintColor = tintColor,
-            height = height,
+            height = bandHeight,
             blurRadius = 7.dp,
             // Pure blur: no white/dark tint base. A faint tint remains only as the API<33 fallback
             // brush (the runtime shader path is driven by tintIntensity = 0).
@@ -4572,7 +4633,8 @@ fun HomeTopGradientBlur(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(height)
+                    // 和模糊带同高，否则带子结束的地方会留下一条「没模糊但有压暗」的接缝。
+                    .height(bandHeight)
                     .drawBehind {
                         drawRect(
                             brush = Brush.verticalGradient(
@@ -5162,6 +5224,7 @@ fun FloatingDock(
     modifier: Modifier = Modifier,
     previewMode: Boolean = false,
     onHome: () -> Unit,
+    onTodo: () -> Unit = {},
     onConfig: () -> Unit
 ) {
     val adaptiveGlass = LocalAdaptiveGlass.current
@@ -5222,11 +5285,23 @@ fun FloatingDock(
         if (backdrop != null) {
             CompositionLocalProvider(LocalContentColor provides dockTextColor) {
                 LiquidBottomTabs(
-                    selectedTabIndex = { if (selected is Screen.Home) 0 else 1 },
-                    onTabSelected = { index -> if (index == 0) onHome() else onConfig() },
+                    selectedTabIndex = {
+                        when (selected) {
+                            is Screen.Home -> 0
+                            is Screen.Todo -> 1
+                            is Screen.Config -> 2
+                        }
+                    },
+                    onTabSelected = { index ->
+                        when (index) {
+                            0 -> onHome()
+                            1 -> onTodo()
+                            else -> onConfig()
+                        }
+                    },
                     backdrop = backdrop,
-                    tabsCount = 2,
-                    modifier = Modifier.width(140.dp),
+                    tabsCount = 3,
+                    modifier = Modifier.width(216.dp),
                     containerHeight = 54.dp,
                     indicatorHeight = 46.dp,
                     blurRadius = homeChromeBlur(1.3.dp, config),
@@ -5249,16 +5324,20 @@ fun FloatingDock(
                     LiquidBottomTab(onClick = onHome) {
                         DockTabContent(R.drawable.ic_courses, "课程", iconSize = 23.dp)
                     }
+                    LiquidBottomTab(onClick = onTodo) {
+                        DockTabContent(R.drawable.ic_todo, "待办", iconSize = 23.dp)
+                    }
                     LiquidBottomTab(onClick = onConfig) {
                         DockTabContent(R.drawable.ic_settings, "设置", iconSize = 24.dp)
                     }
                 }
             }
         } else {
-            GlassPill(backdrop = null, config = config, modifier = Modifier.width(140.dp)) {
+            GlassPill(backdrop = null, config = config, modifier = Modifier.width(218.dp)) {
                 Row(modifier = Modifier.height(54.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DockItem(selected is Screen.Home, null, config, R.drawable.ic_courses, "课程", onHome)
-                    DockItem(selected is Screen.Config, null, config, R.drawable.ic_settings, "设置", onConfig)
+                    DockItem(selected is Screen.Home, null, config, R.drawable.ic_courses, "课程", onHome, width = 70.dp)
+                    DockItem(selected is Screen.Todo, null, config, R.drawable.ic_todo, "待办", onTodo, width = 70.dp)
+                    DockItem(selected is Screen.Config, null, config, R.drawable.ic_settings, "设置", onConfig, width = 70.dp)
                 }
             }
         }
@@ -7546,7 +7625,7 @@ fun LiquidControlToggle(
 }
 
 @Composable
-fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntity, iconRes: Int, label: String, onClick: () -> Unit) {
+fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntity, iconRes: Int, label: String, onClick: () -> Unit, width: Dp = 78.dp) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     Box(
@@ -7554,7 +7633,7 @@ fun DockItem(selected: Boolean, backdrop: Backdrop?, config: ScheduleConfigEntit
             .clip(Capsule())
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .height(60.dp)
-            .width(78.dp),
+            .width(width),
         contentAlignment = Alignment.Center
     ) {
         if (pressed) {
@@ -7970,9 +8049,9 @@ fun SettingsRootScreen(
         }.getOrDefault("SleepDown课程表")
     }
 
-    val updateAvailable by GiteeAppUpdater.updateAvailable.collectAsStateWithLifecycle()
+    val updateAvailable by SleepDownUpdater.updateAvailable.collectAsStateWithLifecycle()
     LaunchedEffect(versionName) {
-        GiteeAppUpdater.restoreCachedStatus(context, versionName)
+        SleepDownUpdater.restoreCachedStatus(context, versionName)
     }
     var updateDialog by remember { mutableStateOf<SettingsUpdateDialog?>(null) }
     var downloadedUpdate by remember { mutableStateOf<java.io.File?>(null) }
@@ -7980,8 +8059,8 @@ fun SettingsRootScreen(
         ActivityResultContracts.StartActivityForResult()
     ) {
         val apk = downloadedUpdate
-        if (apk != null && GiteeAppUpdater.canRequestPackageInstalls(context)) {
-            runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+        if (apk != null && SleepDownUpdater.canRequestPackageInstalls(context)) {
+            runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                 .onFailure { updateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
         }
     }
@@ -7989,14 +8068,14 @@ fun SettingsRootScreen(
     fun checkForUpdate() {
         if (updateDialog is SettingsUpdateDialog.Checking || updateDialog is SettingsUpdateDialog.Downloading) return
         updateDialog = SettingsUpdateDialog.Checking
-        GiteeAppUpdater.markDailyCheckStarted(context)
+        SleepDownUpdater.markDailyCheckStarted(context)
         scope.launch {
-            updateDialog = GiteeAppUpdater.checkForUpdate(context, versionName).fold(
+            updateDialog = SleepDownUpdater.checkForUpdate(context, versionName).fold(
                 onSuccess = { result ->
-                    GiteeAppUpdater.recordCheckResult(context, result)
+                    SleepDownUpdater.recordCheckResult(context, result)
                     when (result) {
-                        is GiteeUpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
-                        is GiteeUpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
+                        is UpdateCheckResult.UpdateAvailable -> SettingsUpdateDialog.Available(result.release)
+                        is UpdateCheckResult.UpToDate -> SettingsUpdateDialog.UpToDate(result.release.tagName)
                     }
                 },
                 onFailure = { SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
@@ -8004,18 +8083,18 @@ fun SettingsRootScreen(
         }
     }
 
-    fun downloadAndInstall(release: GiteeReleaseInfo) {
+    fun downloadAndInstall(release: AppReleaseInfo) {
         if (release.apkUrl == null) {
             updateDialog = SettingsUpdateDialog.NoApk(release)
             return
         }
         updateDialog = SettingsUpdateDialog.Downloading(release)
         scope.launch {
-            GiteeAppUpdater.downloadApk(context, release).fold(
+            SleepDownUpdater.downloadApk(context, release).fold(
                 onSuccess = { apk ->
                     downloadedUpdate = apk
-                    if (GiteeAppUpdater.canRequestPackageInstalls(context)) {
-                        runCatching { GiteeAppUpdater.launchInstaller(context, apk) }
+                    if (SleepDownUpdater.canRequestPackageInstalls(context)) {
+                        runCatching { SleepDownUpdater.launchInstaller(context, apk) }
                             .onSuccess { updateDialog = null }
                             .onFailure { updateDialog = SettingsUpdateDialog.Error(it.readableUpdateMessage()) }
                     } else {
@@ -8046,7 +8125,7 @@ fun SettingsRootScreen(
             SettingsGroup(backdrop = backdrop, config = state.config, modifier = Modifier.fillMaxWidth()) {
                 top.yukonga.miuix.kmp.preference.ArrowPreference(
                     title = appName,
-                    summary = "开发者：小漫君",
+                    summary = "开发者：qimlisky",
                     startAction = {
                         Image(
                             painter = painterResource(currentIconResId(context, darkTheme)),
@@ -8079,9 +8158,9 @@ fun SettingsRootScreen(
                     SettingsNavigationRow(
                         "检查更新",
                         when (updateDialog) {
-                            SettingsUpdateDialog.Checking -> "正在检查 Gitee Release…"
+                            SettingsUpdateDialog.Checking -> "正在检查 GitHub Release…"
                             is SettingsUpdateDialog.Downloading -> "正在下载 APK 安装包…"
-                            else -> if (updateAvailable) "发现新版本，点击查看" else "从 Gitee 检查新版本"
+                            else -> if (updateAvailable) "发现新版本，点击查看" else "从 GitHub 检查新版本"
                         },
                         badgeText = if (updateAvailable) "有新版" else null,
                         onClick = ::checkForUpdate
@@ -8178,17 +8257,17 @@ fun SettingsRootScreen(
             updateDialog = null
         },
         onRequestInstallPermission = {
-            installPermissionLauncher.launch(GiteeAppUpdater.unknownSourcesSettingsIntent(context))
+            installPermissionLauncher.launch(SleepDownUpdater.unknownSourcesSettingsIntent(context))
         }
     )
 }
 
 private sealed interface SettingsUpdateDialog {
     data object Checking : SettingsUpdateDialog
-    data class Available(val release: GiteeReleaseInfo) : SettingsUpdateDialog
+    data class Available(val release: AppReleaseInfo) : SettingsUpdateDialog
     data class UpToDate(val latestTag: String) : SettingsUpdateDialog
-    data class Downloading(val release: GiteeReleaseInfo) : SettingsUpdateDialog
-    data class NoApk(val release: GiteeReleaseInfo) : SettingsUpdateDialog
+    data class Downloading(val release: AppReleaseInfo) : SettingsUpdateDialog
+    data class NoApk(val release: AppReleaseInfo) : SettingsUpdateDialog
     data class Error(val message: String) : SettingsUpdateDialog
     data object InstallPermissionRequired : SettingsUpdateDialog
 }
@@ -8200,8 +8279,8 @@ private fun SettingsUpdateDialogHost(
     config: ScheduleConfigEntity,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
-    onDownload: (GiteeReleaseInfo) -> Unit,
-    onOpenRelease: (GiteeReleaseInfo) -> Unit,
+    onDownload: (AppReleaseInfo) -> Unit,
+    onOpenRelease: (AppReleaseInfo) -> Unit,
     onOpenBackup: () -> Unit,
     onRequestInstallPermission: () -> Unit
 ) {
@@ -8209,7 +8288,7 @@ private fun SettingsUpdateDialogHost(
         null -> Unit
         SettingsUpdateDialog.Checking -> LiquidAlertDialog(
             title = "正在检查更新",
-            message = "正在读取 Gitee 上最新的 SleepDown-Schedule Release。",
+            message = "正在读取 GitHub 上最新的 Release。",
             actions = listOf(LiquidAlertAction("取消", LiquidAlertActionStyle.Secondary, onClick = onDismiss)),
             backdrop = backdrop,
             config = config,
@@ -8220,7 +8299,7 @@ private fun SettingsUpdateDialogHost(
             val notes = release.notes.trim().ifBlank { "该版本没有填写更新说明。" }
             LiquidAlertDialog(
                 title = "发现新版本 ${release.name}",
-                message = "$notes\n\n当前将从 Gitee 下载 APK，安装前仍会由系统向你确认。",
+                message = "$notes\n\n当前将从 GitHub 下载 APK，安装前仍会由系统向你确认。",
                 actions = listOf(
                     LiquidAlertAction("稍后", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
                     LiquidAlertAction("下载并安装", LiquidAlertActionStyle.Primary) { onDownload(release) }
@@ -8232,7 +8311,7 @@ private fun SettingsUpdateDialogHost(
         }
         is SettingsUpdateDialog.UpToDate -> LiquidAlertDialog(
             title = "已是最新版本",
-            message = "当前安装版本已不低于 Gitee 最新 Release（${dialog.latestTag}）。",
+            message = "当前安装版本已不低于 GitHub 最新 Release（${dialog.latestTag}）。",
             actions = listOf(LiquidAlertAction("知道了", LiquidAlertActionStyle.Primary, onClick = onDismiss)),
             backdrop = backdrop,
             config = config,
@@ -8240,7 +8319,7 @@ private fun SettingsUpdateDialogHost(
         )
         is SettingsUpdateDialog.Downloading -> LiquidAlertDialog(
             title = "正在下载 ${dialog.release.name}",
-            message = "正在从 Gitee 下载 APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
+            message = "正在从 GitHub 下载 APK。现在可以返回或退到桌面，下载会在后台继续，并通过实时活动显示进度。",
             actions = listOf(
                 LiquidAlertAction(
                     "后台下载",
@@ -8276,7 +8355,7 @@ private fun SettingsUpdateDialogHost(
         )
         SettingsUpdateDialog.InstallPermissionRequired -> LiquidAlertDialog(
             title = "允许安装更新",
-            message = "Android 需要你先允许 SleepDown 安装来自 Gitee 的更新。授权返回后会继续打开系统安装确认页面。",
+            message = "Android 需要你先允许 SleepDown 安装来自 GitHub 的更新。授权返回后会继续打开系统安装确认页面。",
             actions = listOf(
                 LiquidAlertAction("取消", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
                 LiquidAlertAction("去授权", LiquidAlertActionStyle.Primary, onClick = onRequestInstallPermission)

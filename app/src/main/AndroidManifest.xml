@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 小米桌面（MIUI/HyperOS）的 requestPinAppWidget 由 launcher 自己校验调用方权限，
+         缺少该权限时 AddItemActivity 会直接拒绝（logcat: "add widget failed, <pkg> has no
+         permission"）。权限由 com.miui.home 定义，保护级别 normal，声明即可生效；非小米设备无副作用。 -->
+    <uses-permission android:name="com.miui.home.launcher.permission.INSTALL_WIDGET" />
+    <uses-permission android:name="com.miui.home.launcher.permission.UNINSTALL_WIDGET" />
 
     <queries>
         <intent>
@@ -258,6 +263,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <receiver android:name=".CourseAlarmReceiver" android:exported="false" />
+        <receiver android:name=".TodoAlarmReceiver" android:exported="false" />
         <receiver android:name=".LiveUpdateActionReceiver" android:exported="false" />
         <service
             android:name=".LiveUpdateForegroundService"

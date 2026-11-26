@@ -723,6 +723,35 @@ internal fun SettingsDayViewModeRow(
 }
 
 @Composable
+internal fun SettingsPeriodDividerRow(
+    periodCount: Int,
+    selected: Int,
+    backdrop: Backdrop?,
+    config: ScheduleConfigEntity,
+    onSelected: (Int) -> Unit
+) {
+    val boundaries = (1 until periodCount.coerceAtLeast(2)).toList()
+    val items = listOf("不显示") + boundaries.map { "第 $it 节与第 ${it + 1} 节之间" }
+    val boundaryIndex = boundaries.indexOf(selected)
+    val selectedIndex = if (boundaryIndex >= 0) boundaryIndex + 1 else 0
+    SleepDownLiquidDropdownPreference(
+        items = items,
+        selectedIndex = selectedIndex,
+        title = "分割线",
+        backdrop = backdrop,
+        config = config,
+        summary = "在课表里某两节课之间画一条细分隔线，用于区分上午、下午",
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        maxHeight = 220.dp,
+        onExpandedChange = {},
+        onSelectedIndexChange = { index ->
+            onSelected(if (index <= 0) 0 else boundaries.getOrElse(index - 1) { 0 })
+        }
+    )
+}
+
+@Composable
 internal fun SettingsWeekViewStyleRow(
     selected: WeekViewStyle,
     backdrop: Backdrop?,

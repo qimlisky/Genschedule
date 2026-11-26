@@ -616,6 +616,24 @@ private val MIGRATION_38_39 = object : Migration(38, 39) {
     }
 }
 
+private val MIGRATION_39_40 = object : Migration(39, 40) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // 待办是独立的本机数据，只建表，不改动任何既有表与既有行。
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `todos` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `title` TEXT NOT NULL,
+                `dueDate` TEXT NOT NULL,
+                `done` INTEGER NOT NULL DEFAULT 0,
+                `createdAt` INTEGER NOT NULL,
+                `completedAt` INTEGER
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 internal val APP_DATABASE_MIGRATIONS: List<Migration> = listOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -654,7 +672,8 @@ internal val APP_DATABASE_MIGRATIONS: List<Migration> = listOf(
     MIGRATION_35_36,
     MIGRATION_36_37,
     MIGRATION_37_38,
-    MIGRATION_38_39
+    MIGRATION_38_39,
+    MIGRATION_39_40
 )
 
 private fun addWallpaperCropColumns(db: SupportSQLiteDatabase) {
@@ -708,6 +727,7 @@ private fun repairDatabaseFileBeforeRoomOpen(path: File) {
                 (db.version >= 38 && !sqliteColumnExists(db, "schedule_config", "alternateCourseCardPalette")) ||
                 (db.version >= 38 && !sqliteColumnExists(db, "schedule_config", "weekCardHeightScale")) ||
                 (db.version >= 38 && !sqliteColumnExists(db, "schedule_config", "weekCardCornerProgress")) ||
+                (db.version >= 40 && !sqliteTableExists(db, "todos")) ||
                 !sqliteColumnExists(db, "periods", "scheduleId") ||
                 !sqliteColumnExists(db, "schedule_config", "dockAlignment") ||
                 !sqliteColumnExists(db, "schedule_config", "notificationMode") ||

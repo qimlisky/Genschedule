@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,7 +44,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 //import androidx.compose.ui.graphics.drawscope.drawOutline
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -120,6 +118,19 @@ val PersonalCourseCardPalette = listOf(
 
 val LocalCourseCardPalette = compositionLocalOf { DefaultCourseCardPalette }
 val LocalCourseCardColorAssignments = compositionLocalOf<Map<String, Long>> { emptyMap() }
+
+/**
+ * 无壁纸时课程表页面的底色。待办页复用同一个值，让两个 tab 的背景是同一种颜色。
+ */
+fun homeNoWallpaperBackgroundColor(dark: Boolean): Color =
+    if (dark) Color(0xFF1B1B1F) else Color(0xFFD4DDEB)
+
+/**
+ * 窗口兜底底色（历史值）：只出现在内容区画不到的那一条（状态栏下、导航手势条处）。
+ * 页面会自己把真正常用的底色推给窗口，这个值别跟着 [homeNoWallpaperBackgroundColor] 一起调。
+ */
+fun appThemeWindowBackgroundColor(dark: Boolean): Color =
+    if (dark) Color.Black else Color(0xFFCDD7E9)
 
 /**
  * Palette the per-course colour pickers offer, i.e. exactly the colours the cards can take.
@@ -522,16 +533,23 @@ fun buildCourseCardColorAssignments(
     val lastResortCandidates = candidates.ifEmpty { bases }
     val available = candidates.toMutableList()
     val assignedByKey = linkedMapOf<String, Long>()
-    val allocationOrder = keys.sortedWith(compareByDescending<String> { adjacentKeys[it].orEmpty().size }.thenBy { it })
+    // 分配顺序固定为"课程创建顺序"（同名的课程取最早的那个 id），不能按邻接数量排序：
+    // 后者会因为新加的一节课改变了已有课程的邻接关系而把整张课表的颜色重洗一遍。
+    // 新课程的 id 最大、永远排在最后，所以它只能拿剩下的颜色，动不了已经在屏幕上的卡。
+    val allocationOrder = keys.sortedWith(
+        compareBy<String> {
+            coursesByKey[it].orEmpty().minOfOrNull { course -> course.id } ?: Long.MAX_VALUE
+        }.thenBy { it }
+    )
     allocationOrder.forEachIndexed { index, key ->
         if (available.isEmpty()) {
             assignedByKey[key] =
                 lastResortCandidates[(key.hashCode() and Int.MAX_VALUE) % lastResortCandidates.size]
             return@forEachIndexed
         }
-        val preferred = (key.hashCode() and Int.MAX_VALUE) % available.size
         val selectedIndex = if (assignedByKey.isEmpty()) {
-            preferred
+            // 第一张卡固定拿候选表的头一个：起点确定，后面所有选择才可复现。
+            0
         } else {
             available.indices.maxByOrNull { candidateIndex ->
                 val candidate = available[candidateIndex]
@@ -545,9 +563,10 @@ fun buildCourseCardColorAssignments(
                         kotlin.math.abs(a.saturation - b.saturation) < 0.14f &&
                         kotlin.math.abs(a.value - b.value) < 0.12f
                 }
-                val preferenceDistance = kotlin.math.abs(candidateIndex - preferred).toDouble() / available.size
+                // 这里刻意不含任何与候选表长度相关的项：候选表会随课程数量变长，
+                // 一旦参与打分，新增课程就会把前面已分配的颜色挤走。
                 separation + adjacentAppearance * 0.18 - sameFamilyPenalty * 0.20 -
-                    preferenceDistance * 0.004 - index * 0.0000001
+                    index * 0.0000001
             } ?: 0
         }
         assignedByKey[key] = available.removeAt(selectedIndex)
@@ -1437,34 +1456,34 @@ fun CourseGlassCard(
             )
         }
         content()
-        // The hairline is drawn on an outline inset by half the stroke so the whole stroke lands
-        // inside the card. A centred border would spill half of itself into the 4dp gutter the
-        // week grid leaves between cards.
+        // The hairline strokes the card's real outline and is clipped by the same shape, so only
+        // its inner half survives and the visible width stays constant on edges and corners.
+        // Shrinking the bounds while keeping the corner radius cannot produce an equidistant
+        // inset for continuous (squircle) corners: the arc drifts inward there and leaves a
+        // pixel-scale sliver of the card tint outside the white edge, which reads as a coloured
+        // rim at the corners in light mode.
         //管理课程卡片的边线
         if (cardOutline) {
             Box(
                 Modifier
                     .matchParentSize()
+                    .clip(shape)
                     .drawBehind {
                         val w = ceil(2.dp.toPx()).coerceIn(1f, size.minDimension / 2f)
                         if (size.minDimension < w * 2f) return@drawBehind
-                        // 整条描边必须落在卡内：周视图静态卡的祖先节点带 clipToBounds，居中画
-                        // 时卡外那半边会被矩形切掉，只剩直边的半条、圆角却是满宽，看着粗细不均。
-                        // 拖动浮卡没有那层裁切，所以同一段代码在两张卡上的观感曾经不一样。
-                        translate(w / 2f, w / 2f) {
-                            drawOutline(
-                                outline = shape.createOutline(
-                                    size = Size(size.width - w, size.height - w),
-                                    layoutDirection = layoutDirection,
-                                    density = this
-                                ),
-                                color = Color(0xE8FFFFFF),
-                                alpha = 0.6f,
-                                style = Stroke(width = w)
-                            )
-                        }
+                        // w 是可见宽度：整宽 2w 的描边以卡片轮廓为中心画，外侧一半被上面的
+                        // clip 裁掉，于是直边和圆角都是同样的视觉粗细，也不会露出卡面色边。
+                        drawOutline(
+                            outline = shape.createOutline(
+                                size = size,
+                                layoutDirection = layoutDirection,
+                                density = this
+                            ),
+                            color = Color(0xE8FFFFFF),
+                            alpha = 0.6f,
+                            style = Stroke(width = w * 2f)
+                        )
                     }
-                    .clip(shape)
             )
         }
         if (pressed) {

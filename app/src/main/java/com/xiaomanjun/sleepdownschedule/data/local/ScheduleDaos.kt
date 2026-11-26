@@ -51,6 +51,27 @@ interface CourseDao {
 }
 
 @Dao
+interface TodoDao {
+    @Query("SELECT * FROM todos ORDER BY done ASC, dueDate ASC, createdAt ASC, id ASC")
+    fun observeTodos(): Flow<List<TodoEntity>>
+
+    @Query("SELECT * FROM todos WHERE done = 0 ORDER BY dueDate ASC, createdAt ASC, id ASC")
+    suspend fun getUndoneTodos(): List<TodoEntity>
+
+    @Query("SELECT * FROM todos WHERE id = :id")
+    suspend fun getTodo(id: Long): TodoEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTodo(todo: TodoEntity): Long
+
+    @Query("UPDATE todos SET done = :done, completedAt = :completedAt WHERE id = :id")
+    suspend fun updateDone(id: Long, done: Boolean, completedAt: Long?)
+
+    @Query("DELETE FROM todos WHERE id = :id")
+    suspend fun deleteTodo(id: Long)
+}
+
+@Dao
 interface ConfigDao {
     @Query("SELECT * FROM schedule_config WHERE id = (SELECT id FROM schedule_profiles WHERE isActive = 1 LIMIT 1)")
     fun observeConfig(): Flow<ScheduleConfigEntity?>

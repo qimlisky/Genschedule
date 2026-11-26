@@ -614,7 +614,8 @@ private fun WidgetRemoteViewsPreview(
                             state,
                             TodayWidgetVariant.LARGE,
                             appearance,
-                            renderSize
+                            renderSize,
+                            (appContext as? CourseScheduleApp)?.repository?.undoneTodos().orEmpty()
                         )
                     WidgetAppearanceVariant.COURSES_SQUARE ->
                         MiuixTodayWidgetRenderer.buildViews(
