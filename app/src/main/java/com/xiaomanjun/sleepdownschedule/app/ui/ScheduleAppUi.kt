@@ -8294,7 +8294,7 @@ private fun SettingsUpdateDialogHost(
             val notes = release.notes.trim().ifBlank { "该版本没有填写更新说明。" }
             LiquidAlertDialog(
                 title = "发现新版本 ${release.name}",
-                message = "$notes\n\n当前将从 GitHub 下载 APK，安装前仍会由系统向你确认。",
+                message = "$notes\n\n当前将从 ${SleepDownUpdater.repositoryUrl} 下载 APK，安装前仍会由系统向你确认。",
                 actions = listOf(
                     LiquidAlertAction("稍后", LiquidAlertActionStyle.Secondary, onClick = onDismiss),
                     LiquidAlertAction("下载并安装", LiquidAlertActionStyle.Primary) { onDownload(release) }
